@@ -2,6 +2,10 @@ package com.fixlag.shizuku
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
+import android.content.pm.ApplicationInfo
+import android.os.Environment
+import android.os.StatFs
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -41,6 +45,19 @@ private val GAMES = setOf(
     "com.tencent.ig", "com.vng.pubgmobile", "com.pubg.krmobile", "com.pubg.imobile", "com.rekoo.pubgm"
 )
 
+private class Extra(val title: String, val on: String, val off: String, val check: String, val value: String)
+
+private val EXTRAS = listOf(
+    Extra("Chặn app nền dùng 4G", "cmd netpolicy set restrict-background true",
+        "cmd netpolicy set restrict-background false", "cmd netpolicy get restrict-background", "enabled"),
+    Extra("DNS Cloudflare",
+        "settings put global private_dns_specifier one.one.one.one && settings put global private_dns_mode hostname",
+        "settings put global private_dns_mode opportunistic",
+        "settings get global private_dns_specifier; settings get global private_dns_mode", "one.one.one.one\nhostname"),
+    Extra("Nhấn giữ nhanh hơn", "settings put secure long_press_timeout 250",
+        "settings delete secure long_press_timeout", "settings get secure long_press_timeout", "250")
+)
+
 class MainActivity : Activity() {
     // Giữ nhật ký khi màn hình được tạo lại do đổi độ phân giải
     companion object { @Volatile private var logText = "" }
@@ -60,6 +77,12 @@ class MainActivity : Activity() {
     private lateinit var swBoost: Switch
     private lateinit var swRes: Switch
     private lateinit var swRestore: Switch
+    private var swHz: Switch? = null
+    private lateinit var tvPing: TextView
+    private lateinit var tvInfo: TextView
+    private lateinit var gameBox: LinearLayout
+    private val extraSwitches = mutableListOf<Switch>()
+    private val maxHz by lazy { (windowManager.defaultDisplay.supportedModes.maxOf { it.refreshRate } + 0.5f).toInt() }
 
     private val onBinder = Shizuku.OnBinderReceivedListener { refresh() }
     private val onDead = Shizuku.OnBinderDeadListener { refresh() }
@@ -99,6 +122,9 @@ class MainActivity : Activity() {
         line.addView(stats)
         tvRam = label(stats, "", 16f, RED, true)
         tvTemp = label(stats, "", 16f, RED, true)
+        tvPing = label(stats, "Ping: chạm để đo", 16f, RED, true)
+        tvPing.setOnClickListener { ping() }
+        tvInfo = label(board, "", 13f, Color.LTGRAY)
 
         val perms = card(root, Color.DKGRAY)
         rowBinder = label(perms, "")
@@ -116,6 +142,31 @@ class MainActivity : Activity() {
         swBoost = toggle(actions, "Tối ưu hệ thống") { on -> if (on) boost() else animationsOn() }
         swRes = toggle(actions, "Hạ độ phân giải 75%") { on -> if (on) lowRes() else resetRes() }
         swRestore = toggle(actions, "Khôi phục mặc định") { on -> if (on) restore() }
+        if (maxHz > 60) {
+            swHz = toggle(actions, "Ép tần số quét ${maxHz}Hz") { on -> setHz(on) }
+        } else {
+            label(actions, "Màn máy chỉ ${maxHz}Hz nên không thể mở khoá 90/120FPS.", 12f, ORANGE)
+        }
+
+        EXTRAS.forEach { extra ->
+            extraSwitches.add(toggle(actions, extra.title) { on ->
+                task {
+                    sh(if (on) extra.on else extra.off)
+                    log("${extra.title}: ${if (on) "đã bật" else "đã tắt"}.")
+                }
+            })
+        }
+        button(root, "⏱ Hẹn giờ tắt ứng dụng") { timerDialog() }
+
+        val games = card(root, RED)
+        label(games, "GAME LAUNCHER (nhấn giữ để xoá)", 14f, Color.WHITE, true)
+        gameBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        games.addView(gameBox)
+        button(games, "+ Thêm game") { addGame() }
+        button(root, "❄ Đóng băng ứng dụng") { freezeDialog() }
+        button(root, "Xem mức dùng pin") { open(Intent.ACTION_POWER_USAGE_SUMMARY) }
+        button(root, "Xem dữ liệu di động") { open(Settings.ACTION_DATA_USAGE_SETTINGS) }
+        button(root, "Cài đặt VPN") { open(Settings.ACTION_VPN_SETTINGS) }
 
         tvLog = label(card(root, Color.DKGRAY), logText, 13f, Color.LTGRAY)
 
@@ -127,6 +178,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         ticker.run()
+        renderGames()
         refresh()
     }
 
@@ -157,6 +209,14 @@ class MainActivity : Activity() {
         val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val t = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
         tvTemp.text = "Nhiệt độ pin: " + if (t == Int.MIN_VALUE) "không đọc được" else "${t / 10f}°C"
+        val health = when (battery?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> "tốt"
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "quá nóng"
+            BatteryManager.BATTERY_HEALTH_DEAD -> "hỏng"
+            else -> "không rõ"
+        }
+        val free = "%.1f".format(StatFs(Environment.getDataDirectory().path).availableBytes / 1073741824.0)
+        tvInfo.text = "Chip: ${Build.HARDWARE} | Màn hình tối đa: ${maxHz}Hz\nBộ nhớ trống: $free GB | Pin: $health"
         tvLog.text = logText
     }
 
@@ -280,7 +340,133 @@ class MainActivity : Activity() {
     private fun restore() = task {
         sh("wm size reset && wm density reset")
         setScales("1.0")
+        if (maxHz > 60) sh("settings delete system min_refresh_rate && settings delete system peak_refresh_rate")
+        EXTRAS.filter { runCatching { sh(it.check).contains(it.value) }.getOrDefault(false) }.forEach { sh(it.off) }
+        save("frozen", saved("frozen").filter { runCatching { sh("pm enable $it") }.isFailure }.toSet())
         log("Đã khôi phục mặc định.")
+    }
+
+    private fun setHz(on: Boolean) = task {
+        if (on) {
+            sh("settings put system min_refresh_rate $maxHz && settings put system peak_refresh_rate $maxHz")
+            log("Đã yêu cầu màn hình chạy ${maxHz}Hz.")
+        } else {
+            sh("settings delete system min_refresh_rate && settings delete system peak_refresh_rate")
+            log("Đã trả tần số quét mặc định.")
+        }
+    }
+
+    private fun ping() {
+        tvPing.text = "Ping: đang đo…"
+        Thread {
+            val ms = runCatching {
+                val p = Runtime.getRuntime().exec(arrayOf("ping", "-c", "4", "-W", "2", "8.8.8.8"))
+                val out = p.inputStream.bufferedReader().readText()
+                Regex("= [\\d.]+/([\\d.]+)/").find(out)?.groupValues?.get(1)
+            }.getOrNull()
+            ui.post { tvPing.text = if (ms == null) "Ping: không đo được" else "Ping: $ms ms" }
+        }.start()
+    }
+
+    private fun saved(key: String): Set<String> =
+        getSharedPreferences("fixlag", Context.MODE_PRIVATE).getStringSet(key, null)?.toSet() ?: emptySet()
+
+    private fun save(key: String, value: Set<String>) {
+        getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putStringSet(key, value).apply()
+    }
+
+    private fun appName(pkg: String) = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    private fun launchable() = packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .map { it.activityInfo.packageName }
+        .distinct()
+        .filter { it != packageName }
+        .sortedBy { appName(it).lowercase() }
+
+    private fun addGame() {
+        val apps = launchable()
+        AlertDialog.Builder(this).setTitle("Chọn game")
+            .setItems(apps.map { appName(it) }.toTypedArray()) { _, i ->
+                save("games", saved("games") + apps[i])
+                renderGames()
+            }.show()
+    }
+
+    private fun renderGames() {
+        gameBox.removeAllViews()
+        for (pkg in saved("games")) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            val item = button(gameBox, "▶ ${appName(pkg)}") { startActivity(launch) }
+            item.setOnLongClickListener {
+                save("games", saved("games") - pkg)
+                renderGames()
+                true
+            }
+        }
+    }
+
+    private fun freezeDialog() {
+        if (!granted()) {
+            log("Chưa có quyền Shizuku.")
+            return
+        }
+        val frozen = saved("frozen")
+        val userApps = launchable().filter {
+            (packageManager.getApplicationInfo(it, 0).flags and ApplicationInfo.FLAG_SYSTEM) == 0
+        }
+        val apps = (userApps + frozen).distinct() - (protectedApps() - GAMES)
+        val checked = BooleanArray(apps.size) { apps[it] in frozen }
+        AlertDialog.Builder(this).setTitle("Đánh dấu = đóng băng")
+            .setMultiChoiceItems(apps.map { appName(it) }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Áp dụng") { _, _ ->
+                task {
+                    apps.forEachIndexed { i, pkg ->
+                        if (checked[i] != (pkg in saved("frozen"))) {
+                            sh(if (checked[i]) "pm disable-user --user 0 $pkg" else "pm enable $pkg")
+                            save("frozen", if (checked[i]) saved("frozen") + pkg else saved("frozen") - pkg)
+                        }
+                    }
+                    log("Đang đóng băng ${saved("frozen").size} app.")
+                }
+            }
+            .setNegativeButton("Huỷ", null).show()
+    }
+
+    private fun timerDialog() {
+        if (!granted()) {
+            log("Chưa có quyền Shizuku.")
+            return
+        }
+        val apps = launchable() - (protectedApps() - GAMES)
+        val minutes = intArrayOf(15, 30, 60)
+        AlertDialog.Builder(this).setTitle("Chọn ứng dụng")
+            .setItems(apps.map { appName(it) }.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this).setTitle("Tự tắt sau")
+                    .setItems(arrayOf("15 phút", "30 phút", "60 phút")) { _, m ->
+                        task {
+                            sh("nohup sh -c 'sleep ${minutes[m] * 60}; am force-stop ${apps[i]}' >/dev/null 2>&1 &")
+                            log("Sẽ tắt ${appName(apps[i])} sau ${minutes[m]} phút.")
+                        }
+                    }.show()
+            }.show()
+    }
+
+    private fun open(action: String) {
+        runCatching { startActivity(Intent(action)) }.onFailure { log("Máy không có trang cài đặt này.") }
+    }
+
+    private fun button(parent: LinearLayout, title: String, action: () -> Unit) = Button(this).also {
+        it.text = title
+        it.isAllCaps = false
+        it.setTextColor(Color.WHITE)
+        it.background = box(RED, CARD)
+        it.setOnClickListener { action() }
+        val params = LinearLayout.LayoutParams(-1, -2)
+        params.setMargins(0, dp(4), 0, dp(4))
+        parent.addView(it, params)
     }
 
     // ---------- Giao diện ----------
@@ -301,11 +487,17 @@ class MainActivity : Activity() {
         val boosted = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }
         io.execute {
             val lowered = ok && runCatching { sh("wm size").contains("Override") }.getOrDefault(false)
+            val fast = ok && maxHz > 60 && runCatching {
+                (sh("settings get system min_refresh_rate").toFloatOrNull() ?: 0f) > 60f
+            }.getOrDefault(false)
+            val states = EXTRAS.map { ok && runCatching { sh(it.check).contains(it.value) }.getOrDefault(false) }
             ui.post {
                 if (!busy) {
                     syncing = true
                     swBoost.isChecked = boosted
                     swRes.isChecked = lowered
+                    swHz?.isChecked = fast
+                    extraSwitches.forEachIndexed { i, sw -> sw.isChecked = states[i] }
                     swRestore.isChecked = false
                     syncing = false
                 }
@@ -319,7 +511,7 @@ class MainActivity : Activity() {
     }
 
     private fun enable(on: Boolean) {
-        listOf(swBoost, swRes, swRestore).forEach { it.isEnabled = on }
+        (listOfNotNull(swBoost, swRes, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
