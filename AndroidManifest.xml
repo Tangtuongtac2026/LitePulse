@@ -14,7 +14,8 @@
         </intent>
     </queries>
     <application
-        android:label="FixLag Thật"
+        android:label="FPS Pulse"
+        android:icon="@mipmap/icon"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

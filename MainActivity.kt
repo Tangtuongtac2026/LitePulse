@@ -30,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import rikka.shizuku.Shizuku
+import java.io.File
 import java.util.concurrent.Executors
 
 private const val SHIZUKU = "moe.shizuku.privileged.api"
@@ -60,7 +61,15 @@ private val EXTRAS = listOf(
         "settings put global private_dns_mode opportunistic",
         "settings get global private_dns_specifier; settings get global private_dns_mode", "one.one.one.one\nhostname"),
     Extra("Nhấn giữ nhanh hơn", "Faster long press", "settings put secure long_press_timeout 250",
-        "settings delete secure long_press_timeout", "settings get secure long_press_timeout", "250")
+        "settings delete secure long_press_timeout", "settings get secure long_press_timeout", "250"),
+    Extra("Không làm phiền khi chơi", "Do not disturb", "cmd notification set_dnd priority",
+        "cmd notification set_dnd off", "settings get global zen_mode", "1"),
+    Extra("Tắt quét WiFi/Bluetooth nền", "Stop background scanning",
+        "settings put global wifi_scan_always_enabled 0 && settings put global ble_scan_always_enabled 0",
+        "settings put global wifi_scan_always_enabled 1 && settings put global ble_scan_always_enabled 1",
+        "settings get global wifi_scan_always_enabled; settings get global ble_scan_always_enabled", "0\n0"),
+    Extra("Giữ màn hình sáng 30 phút", "Screen on for 30 minutes", "settings put system screen_off_timeout 1800000",
+        "settings put system screen_off_timeout 60000", "settings get system screen_off_timeout", "1800000")
 )
 
 class MainActivity : Activity() {
@@ -123,7 +132,7 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF160A2A.toInt(), BG, 0xFF2A0A10.toInt())); addView(root) })
 
-        label(root, "FIXLAG SHIZUKU", 20f, Color.WHITE, true)
+        label(root, "FPS PULSE", 20f, Color.WHITE, true)
         label(root, "// CONTROL BOARD VIP", 13f, RED)
         tvAdmin = label(root, "✦ Admin: TanHoiStore ✦", 22f, Color.WHITE, true)
         button(root, "💬 Zalo: 0335032083") {
@@ -186,6 +195,8 @@ class MainActivity : Activity() {
         }
         button(root, tr("⏱ Hẹn giờ tắt ứng dụng", "⏱ App close timer")) { timerDialog() }
 
+        button(root, tr("🎯 Tăng tốc game (biên dịch)", "🎯 Speed up a game (compile)")) { compileDialog() }
+
         val games = card(root, RED)
         label(games, tr("GAME LAUNCHER (nhấn giữ để xoá)", "GAME LAUNCHER (hold to remove)"), 14f, Color.WHITE, true)
         gameBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -247,6 +258,10 @@ class MainActivity : Activity() {
         }
         val free = "%.1f".format(StatFs(Environment.getDataDirectory().path).availableBytes / 1073741824.0)
         tvInfo.text = tr("Chip: ${Build.HARDWARE} | Màn hình tối đa: ${maxHz}Hz\nBộ nhớ trống: $free GB | Pin: $health", "Chip: ${Build.HARDWARE} | Max screen: ${maxHz}Hz\nFree storage: $free GB | Battery: $health")
+        val mhz = (0 until Runtime.getRuntime().availableProcessors()).maxOfOrNull {
+            runCatching { File("/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq").readText().trim().toInt() / 1000 }.getOrDefault(0)
+        } ?: 0
+        tvInfo.append("\nCPU: " + if (mhz > 0) "$mhz MHz" else tr("không đọc được", "unavailable"))
         tvTip.text = "💡 " + when {
             t >= 420 -> tr("Máy đang nóng: rút sạc, nghỉ vài phút.", "Phone is hot: unplug and rest.")
             m.availMem * 100 / m.totalMem < 25 -> tr("RAM thấp: nên bật Tối ưu.", "Low RAM: turn on Optimize.")
@@ -359,17 +374,14 @@ class MainActivity : Activity() {
     private fun lowRes() = task {
         val size = Regex("Physical size: (\\d+)x(\\d+)").find(sh("wm size"))
             ?: error("Không đọc được kích thước màn hình")
-        val density = Regex("Physical density: (\\d+)").find(sh("wm density"))
-            ?: error("Không đọc được mật độ điểm ảnh")
         val width = size.groupValues[1].toInt() * 3 / 4 / 2 * 2
         val height = size.groupValues[2].toInt() * 3 / 4 / 2 * 2
-        val dpi = density.groupValues[1].toInt() * 3 / 4
-        sh("wm size ${width}x$height && wm density $dpi")
-        log(tr("Màn hình: ${width}x$height, $dpi dpi.", "Screen: ${width}x$height, $dpi dpi."))
+        sh("wm size ${width}x$height")
+        log(tr("Màn hình: ${width}x$height (giữ nguyên DPI).", "Screen: ${width}x$height (DPI unchanged)."))
     }
 
     private fun resetRes() = task {
-        sh("wm size reset && wm density reset")
+        sh("wm size reset")
         log(tr("Đã trả độ phân giải gốc.", "Native resolution restored."))
     }
 
@@ -478,6 +490,22 @@ class MainActivity : Activity() {
         Thread.sleep(1500)
         val after = free()
         log(tr("Đã dọn đệm. Bộ nhớ trống: $before → $after MB", "Cache cleaned. Free storage: $before → $after MB"))
+    }
+
+    private fun compileDialog() {
+        if (!granted()) {
+            log(tr("Chưa có quyền Shizuku.", "No Shizuku permission."))
+            return
+        }
+        val apps = launchable()
+        AlertDialog.Builder(this).setTitle(tr("Chọn game", "Choose a game"))
+            .setItems(apps.map { appName(it) }.toTypedArray()) { _, i ->
+                task {
+                    log(tr("Đang biên dịch, có thể mất vài phút…", "Compiling, may take a few minutes…"))
+                    val out = sh("cmd package compile -m speed -f ${apps[i]}")
+                    log("${appName(apps[i])}: $out")
+                }
+            }.show()
     }
 
     private fun timerDialog() {
