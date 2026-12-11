@@ -1,0 +1,24 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir -p app/src/main/java/com/fixlag/shizuku
+          if [ -f build.gradle ]; then mv build.gradle app/; fi
+          if [ -f AndroidManifest.xml ]; then mv AndroidManifest.xml app/src/main/; fi
+          if [ -f MainActivity.kt ]; then mv MainActivity.kt app/src/main/java/com/fixlag/shizuku/; fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FixLag-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
