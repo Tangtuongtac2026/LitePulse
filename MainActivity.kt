@@ -61,6 +61,99 @@ private val FIXED_APPS = listOf(
     Triple("FREE FIRE MAX", listOf("com.dts.freefiremax"), true)
 )
 
+private class BuffLevel(val key: String, val label: String, val hint: String, val hintEn: String, val color: Int, val scale: Float)
+
+private val BUFF_LEVELS = listOf(
+    BuffLevel("YEU", "YẾU", "1.5x • Nhẹ GPU", "1.5x • Light", GREEN, 1.5f),
+    BuffLevel("TRUNG", "TRUNG", "1.75x • Cân bằng", "1.75x • Balanced", GOLD, 1.75f),
+    BuffLevel("MANH", "MẠNH", "2.0x • Cao nhất", "2.0x • Max", Color.rgb(255, 80, 40), 2.0f)
+)
+
+private class Logo(private val kind: Int) : android.graphics.drawable.Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(c: Canvas) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        c.save()
+        c.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        when (kind) {
+            0 -> {
+                val shield = android.graphics.Path()
+                shield.moveTo(w * 0.5f, h * 0.04f)
+                shield.lineTo(w * 0.92f, h * 0.18f)
+                shield.lineTo(w * 0.92f, h * 0.5f)
+                shield.quadTo(w * 0.92f, h * 0.82f, w * 0.5f, h * 0.97f)
+                shield.quadTo(w * 0.08f, h * 0.82f, w * 0.08f, h * 0.5f)
+                shield.lineTo(w * 0.08f, h * 0.18f)
+                shield.close()
+                p.style = Paint.Style.FILL
+                p.color = 0xFF141A24.toInt()
+                c.drawPath(shield, p)
+                p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, 0xFFFFD700.toInt(), 0xFFFFA000.toInt(), android.graphics.Shader.TileMode.CLAMP)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = w * 0.06f
+                c.drawPath(shield, p)
+                p.style = Paint.Style.FILL
+                val crown = android.graphics.Path()
+                crown.moveTo(w * 0.28f, h * 0.62f)
+                crown.lineTo(w * 0.24f, h * 0.34f)
+                crown.lineTo(w * 0.38f, h * 0.48f)
+                crown.lineTo(w * 0.5f, h * 0.28f)
+                crown.lineTo(w * 0.62f, h * 0.48f)
+                crown.lineTo(w * 0.76f, h * 0.34f)
+                crown.lineTo(w * 0.72f, h * 0.62f)
+                crown.close()
+                c.drawPath(crown, p)
+                c.drawRect(w * 0.28f, h * 0.66f, w * 0.72f, h * 0.72f, p)
+                p.shader = null
+            }
+            1 -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = w * 0.2f
+                val r = android.graphics.RectF(w * 0.18f, h * 0.18f, w * 0.82f, h * 0.82f)
+                p.color = 0xFFEA4335.toInt()
+                c.drawArc(r, 225f, 90f, false, p)
+                p.color = 0xFFFBBC05.toInt()
+                c.drawArc(r, 135f, 90f, false, p)
+                p.color = 0xFF34A853.toInt()
+                c.drawArc(r, 45f, 90f, false, p)
+                p.color = 0xFF4285F4.toInt()
+                c.drawArc(r, 0f, 45f, false, p)
+                p.style = Paint.Style.FILL
+                c.drawRect(w * 0.5f, h * 0.42f, w * 0.82f, h * 0.58f, p)
+            }
+            2 -> {
+                p.style = Paint.Style.FILL
+                p.color = Color.WHITE
+                c.drawCircle(w / 2, h / 2, w / 2, p)
+                p.color = 0xFF1877F2.toInt()
+                p.textSize = h * 0.85f
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.DEFAULT_BOLD
+                c.drawText("f", w / 2, h * 0.82f, p)
+            }
+            else -> {
+                p.style = Paint.Style.FILL
+                p.color = 0xFF0068FF.toInt()
+                c.drawRoundRect(0f, 0f, w, h, w * 0.25f, w * 0.25f, p)
+                p.color = Color.WHITE
+                p.textSize = h * 0.7f
+                p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.DEFAULT_BOLD
+                c.drawText("Z", w / 2, h * 0.72f, p)
+            }
+        }
+        c.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
 private class GridBg : android.graphics.drawable.Drawable() {
     private val p = Paint().apply {
         color = 0x2200E5FF
@@ -155,6 +248,7 @@ class MainActivity : Activity() {
     private lateinit var swFast: Switch
     private lateinit var swBuff: Switch
     private lateinit var swAim: Switch
+    private val buffBtns = ArrayList<Button>()
     private lateinit var swDnsCell: Switch
     private lateinit var mainView: LinearLayout
     private lateinit var loginView: LinearLayout
@@ -269,12 +363,22 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(6))
         }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        label(left, "🛡 TANHOISTORE VIP v2.0", 16f, GOLD, true)
-        tvAdmin = label(left, "Admin: KuroVex", 14f, Color.WHITE, true)
+        val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val logo = ImageView(this)
+        logo.setImageDrawable(Logo(0))
+        brand.addView(logo, LinearLayout.LayoutParams(dp(30), dp(30)))
+        label(brand, " TANHOISTORE VIP v2.0", 16f, GOLD, true)
+        left.addView(brand)
+        tvAdmin = label(left, "Admin: KuroVex ★", 14f, Color.WHITE, true)
         header.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tvShz = chip(right, "", GREEN, CARD) { connect() }
-        chip(right, "💬 Zalo Admin", BLUE, Color.rgb(0, 104, 255)) { openZalo() }
+        val zaloIcon = Logo(3)
+        zaloIcon.setBounds(0, 0, dp(18), dp(18))
+        chip(right, "Zalo Admin", BLUE, Color.rgb(0, 104, 255)) { openZalo() }.also {
+            it.setCompoundDrawables(zaloIcon, null, null, null)
+            it.compoundDrawablePadding = dp(6)
+        }
         header.addView(right)
         mainView.addView(header)
     }
@@ -296,14 +400,14 @@ class MainActivity : Activity() {
         mainView.addView(nav)
     }
 
-    private fun cell(parent: LinearLayout, color: Int, title: String, desc: String): LinearLayout {
+    private fun cell(parent: LinearLayout, color: Int, title: String, desc: String, size: Float = 14f): LinearLayout {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = box(color, CARD)
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        label(c, title, 14f, color, true)
-        label(c, desc, 12f, Color.LTGRAY)
+        label(c, title, size, color, true)
+        label(c, desc, size - 2f, Color.LTGRAY)
         val params = LinearLayout.LayoutParams(0, -2, 1f)
         params.setMargins(dp(4), dp(4), dp(4), dp(4))
         parent.addView(c, params)
@@ -329,18 +433,39 @@ class MainActivity : Activity() {
         tvInfo = label(board, "", 13f, Color.LTGRAY)
         tvTip = label(board, "", 13f, GREEN, true)
 
-        val row1 = LinearLayout(this)
-        val row2 = LinearLayout(this)
-        tab.addView(row1)
-        tab.addView(row2)
+        val buffCard = card(tab, CYAN)
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        label(titles, "BUFF MÀN", 16f, CYAN, true)
+        label(titles, tr("Virtual Canvas • Độ phân giải ảo", "Virtual Canvas • Virtual resolution"), 12f, Color.LTGRAY)
+        top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
+        chip(top, tr("Tắt", "Off"), RED, CARD) { setBuff("NONE") }
+        buffCard.addView(top)
+        val cols = LinearLayout(this)
+        buffCard.addView(cols)
+        BUFF_LEVELS.forEach { lv ->
+            val b = Button(this).apply {
+                text = lv.label + "\n" + tr(lv.hint, lv.hintEn)
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.LTGRAY)
+                background = box(Color.DKGRAY, CARD)
+                setOnClickListener { setBuff(lv.key) }
+            }
+            buffBtns.add(b)
+            val params = LinearLayout.LayoutParams(0, -2, 1f)
+            params.setMargins(dp(3), dp(8), dp(3), 0)
+            cols.addView(b, params)
+        }
+
+        val row = LinearLayout(this)
+        tab.addView(row)
         val on = tr("Bật", "On")
-        val c1 = cell(row1, CYAN, "BUFF MÀN", tr("Độ phân giải & DPI", "Resolution & DPI"))
-        swBuff = toggle(c1, on) { v -> buff(v) }
-        val c2 = cell(row1, PURPLE, tr("CHẾ ĐỘ CHƠI GAME", "GAME MODE"), tr("Khởi chạy game mượt mà", "Launch games smoothly"))
+        val c2 = cell(row, PURPLE, tr("CHẾ ĐỘ CHƠI GAME", "GAME MODE"), tr("Khởi chạy game mượt mà", "Launch games smoothly"), 12f)
         button(c2, tr("CHƠI NGAY", "PLAY NOW")) { showTab(1) }
-        val c3 = cell(row2, BLUE, tr("TỐI ƯU HỆ THỐNG", "OPTIMIZE SYSTEM"), tr("Dọn RAM & giảm giật lag", "Free RAM, less lag"))
+        val c3 = cell(row, BLUE, tr("TỐI ƯU HỆ THỐNG", "OPTIMIZE SYSTEM"), tr("Dọn RAM & giảm giật lag", "Free RAM, less lag"), 12f)
         swBoost = toggle(c3, on) { v -> optimize(v) }
-        val c4 = cell(row2, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"))
+        val c4 = cell(row, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"), 12f)
         swDnsCell = toggle(c4, on) { v -> runExtra(1, v) }
 
         button(tab, tr("⚡ KÍCH HOẠT FIX LAG • KẾT NỐI SHIZUKU", "⚡ ACTIVATE FIX LAG • CONNECT SHIZUKU")) { connect() }.also {
@@ -470,58 +595,120 @@ class MainActivity : Activity() {
         tvLog.typeface = Typeface.MONOSPACE
     }
 
+    private fun loginButton(icon: Logo, text: String, fill: Int, textColor: Int, action: () -> Unit) = Button(this).also {
+        icon.setBounds(0, 0, dp(24), dp(24))
+        it.text = text
+        it.isAllCaps = false
+        it.typeface = Typeface.DEFAULT_BOLD
+        it.setTextColor(textColor)
+        it.setCompoundDrawables(icon, null, null, null)
+        it.compoundDrawablePadding = dp(10)
+        it.background = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(12).toFloat()
+        }
+        it.setOnClickListener { action() }
+    }
+
+    private fun pickAccount(type: String, code: Int) {
+        runCatching {
+            startActivityForResult(AccountManager.newChooseAccountIntent(null, null, arrayOf(type), null, null, null, null), code)
+        }.onFailure {
+            prefs().edit().putString("account", "guest").apply()
+            toast(tr("Máy không mở được trình chọn tài khoản, đã vào chế độ không tài khoản.", "Account chooser unavailable, continuing without an account."))
+            showMain()
+        }
+    }
+
     private fun buildLogin(): LinearLayout {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
-        label(v, "🛡", 56f, GOLD, true).gravity = Gravity.CENTER
-        label(v, "TANHOISTORE VIP  v2.0", 22f, GOLD, true).gravity = Gravity.CENTER
-        label(v, "✦ Admin: KuroVex • v2.0 ✦", 13f, Color.LTGRAY).gravity = Gravity.CENTER
-        val panel = card(v, CYAN)
-        val google = Button(this)
-        val g = SpannableString("G  " + tr("Tiếp tục với Google", "Continue with Google"))
-        g.setSpan(ForegroundColorSpan(Color.rgb(66, 133, 244)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        google.text = g
-        google.isAllCaps = false
-        google.setTextColor(Color.BLACK)
-        google.background = GradientDrawable().apply {
-            setColor(Color.WHITE)
-            cornerRadius = dp(14).toFloat()
+        val logo = ImageView(this)
+        logo.setImageDrawable(Logo(0))
+        v.addView(logo, LinearLayout.LayoutParams(dp(84), dp(84)))
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(titleRow, "TANHOISTORE VIP", 24f, GOLD, true)
+        val badge = TextView(this).apply {
+            text = "v2.0"
+            textSize = 11f
+            setTextColor(Color.BLACK)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(CYAN)
+                cornerRadius = dp(8).toFloat()
+            }
+            setPadding(dp(8), dp(2), dp(8), dp(2))
         }
-        google.setOnClickListener {
-            runCatching {
-                startActivityForResult(AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null), 77)
-            }.onFailure { toast(tr("Máy không mở được trình chọn tài khoản", "Cannot open the account chooser")) }
+        val badgeParams = LinearLayout.LayoutParams(-2, -2)
+        badgeParams.setMargins(dp(8), 0, 0, 0)
+        titleRow.addView(badge, badgeParams)
+        v.addView(titleRow)
+        label(v, "Admin: KuroVex ★", 14f, Color.WHITE, true).gravity = Gravity.CENTER
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(0xFF141A24.toInt())
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(2), CYAN)
+            }
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        panel.addView(google, LinearLayout.LayoutParams(-1, -2))
+        val panelParams = LinearLayout.LayoutParams(-1, -2)
+        panelParams.setMargins(0, dp(20), 0, dp(14))
+        v.addView(panel, panelParams)
+        val buttonParams = LinearLayout.LayoutParams(-1, dp(48))
+        buttonParams.setMargins(0, 0, 0, dp(10))
+        panel.addView(loginButton(Logo(1), tr("Tiếp tục với Google", "Continue with Google"), Color.WHITE, Color.BLACK) { pickAccount("com.google", 77) }, buttonParams)
+        panel.addView(loginButton(Logo(2), tr("Tiếp tục với Facebook", "Continue with Facebook"), 0xFF1877F2.toInt(), Color.WHITE) { pickAccount("com.facebook.auth.login", 78) }, buttonParams)
         val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: Build.MODEL
-        label(panel, "HWID: KV2-" + id.take(8).uppercase(), 12f, Color.LTGRAY).gravity = Gravity.CENTER
-        button(v, "💬 " + tr("Liên hệ Zalo Admin • Hỗ trợ 24/7", "Contact Zalo Admin • Support 24/7")) { openZalo() }.also {
-            it.background = GradientDrawable().apply {
-                setColor(Color.rgb(0, 104, 255))
-                cornerRadius = dp(24).toFloat()
-            }
-        }
-        label(v, "TanHoiStore VIP v2.0", 12f, Color.GRAY).gravity = Gravity.CENTER
-        label(v, tr("Bỏ qua →", "Skip →"), 13f, Color.LTGRAY).apply {
+        val hwid = TextView(this).apply {
+            text = "HWID: KV2-" + id.take(8).uppercase()
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
-            setOnClickListener {
-                prefs().edit().putString("account", "guest").apply()
-                showMain()
-            }
+            background = box(Color.DKGRAY, 0xFF0F131C.toInt())
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
+        panel.addView(hwid, LinearLayout.LayoutParams(-1, -2))
+        val zalo = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(0xFF0F131C.toInt())
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(0, 104, 255))
+            }
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { openZalo() }
+        }
+        val zaloImage = ImageView(this)
+        zaloImage.setImageDrawable(Logo(3))
+        zalo.addView(zaloImage, LinearLayout.LayoutParams(dp(24), dp(24)))
+        val zaloText = TextView(this).apply {
+            text = "  " + tr("Liên hệ Zalo Admin • Hỗ trợ 24/7", "Contact Zalo Admin • Support 24/7")
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        zalo.addView(zaloText)
+        v.addView(zalo, LinearLayout.LayoutParams(-2, dp(40)))
+        val footer = label(v, tr("Bảo mật VIP v2.0", "VIP security v2.0"), 12f, Color.GRAY)
+        footer.gravity = Gravity.CENTER
+        footer.setPadding(0, dp(14), 0, 0)
         return v
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 77 && resultCode == RESULT_OK) {
-            val name = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        if (requestCode == 77 || requestCode == 78) {
+            val name = if (resultCode == RESULT_OK) data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME) else null
             if (name != null) {
                 prefs().edit().putString("account", name).apply()
                 showMain()
+            } else if (requestCode == 78) {
+                toast(tr("Không tìm thấy tài khoản Facebook trên máy.", "No Facebook account found on this device."))
             }
         }
     }
@@ -918,33 +1105,91 @@ class MainActivity : Activity() {
         getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean(key, on).apply()
     }
 
-    private fun buff(on: Boolean) = task {
-        plan(2)
-        if (!on) {
+    private fun displayNow(): Triple<Int, Int, Int>? {
+        val size = sh("wm size", true)
+        val density = sh("wm density", true)
+        val s = Regex("Override size:\\s*(\\d+)x(\\d+)").find(size)
+            ?: Regex("Physical size:\\s*(\\d+)x(\\d+)").find(size) ?: return null
+        val d = Regex("Override density:\\s*(\\d+)").find(density)
+            ?: Regex("Physical density:\\s*(\\d+)").find(density) ?: return null
+        return Triple(s.groupValues[1].toInt(), s.groupValues[2].toInt(), d.groupValues[1].toInt())
+    }
+
+    private fun physicalDisplay(): Triple<Int, Int, Int>? {
+        val size = sh("wm size", true)
+        val density = sh("wm density", true)
+        val s = Regex("Physical size:\\s*(\\d+)x(\\d+)").find(size) ?: return null
+        val d = Regex("Physical density:\\s*(\\d+)").find(density) ?: return null
+        return Triple(s.groupValues[1].toInt(), s.groupValues[2].toInt(), d.groupValues[1].toInt())
+    }
+
+    private fun targetOf(level: BuffLevel, phys: Triple<Int, Int, Int>) = Triple(
+        (phys.first * level.scale).toInt() / 2 * 2,
+        (phys.second * level.scale).toInt() / 2 * 2,
+        (phys.third * level.scale).toInt()
+    )
+
+    private fun currentLevel(): String {
+        val d = runCatching { displayNow() }.getOrNull() ?: return "NONE"
+        val phys = runCatching { physicalDisplay() }.getOrNull() ?: return "NONE"
+        return BUFF_LEVELS.firstOrNull { targetOf(it, phys) == d }?.key ?: "NONE"
+    }
+
+    private fun setBuffUi(level: String) {
+        buffBtns.forEachIndexed { i, b ->
+            val lv = BUFF_LEVELS[i]
+            val active = lv.key == level
+            b.background = box(
+                if (active) lv.color else Color.DKGRAY,
+                if (active) Color.argb(60, Color.red(lv.color), Color.green(lv.color), Color.blue(lv.color)) else CARD
+            )
+            b.setTextColor(if (active) lv.color else Color.LTGRAY)
+        }
+    }
+
+    private fun setBuff(key: String) = task {
+        val level = BUFF_LEVELS.firstOrNull { it.key == key }
+        if (level == null || currentLevel() == key) {
+            plan(6)
             sh("wm size reset")
             sh("wm density reset")
-            saveFlag("buff", false)
+            SCALES.forEach { sh("settings put global $it 1") }
+            sh("settings put system pointer_speed 0")
+            prefs().edit().putString("buffLevel", "NONE").apply()
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        sh("wm size 1440x3200")
+        plan(8)
+        val phys = physicalDisplay() ?: error("Không đọc được thông số màn hình")
+        val target = targetOf(level, phys)
+        sh("wm size ${target.first}x${target.second}")
         var applied = false
         repeat(6) {
             if (!applied) {
                 Thread.sleep(300)
-                val found = Regex("Override size:\\s*(\\d+)x(\\d+)").find(sh("wm size", true))
-                applied = found != null && found.groupValues[1] == "1440" && found.groupValues[2] == "3200"
+                val now = displayNow()
+                applied = now != null && now.first == target.first && now.second == target.second
             }
         }
         if (!applied) {
             sh("wm size reset")
-            saveFlag("buff", false)
+            prefs().edit().putString("buffLevel", "NONE").apply()
             toast(tr("Thiết bị không hỗ trợ độ phân giải này", "This device does not support this resolution"))
             return@task
         }
-        sh("wm density 548")
-        saveFlag("buff", true)
-        toast(tr("Đã bật Buff Màn", "Buff Screen on"))
+        sh("wm density ${target.third}")
+        sh("settings put system pointer_speed 0")
+        SCALES.forEach { sh("settings put global $it 0") }
+        runCatching { sh("am kill-all") }
+        runCatching { sh("pm trim-caches 999G") }
+        term("$ cmd package compile -m speed-profile (Free Fire)")
+        Thread {
+            listOf("com.dts.freefireth", "com.dts.freefiremax").forEach {
+                runCatching { sh("cmd package compile -m speed-profile -f $it", true) }
+            }
+        }.start()
+        prefs().edit().putString("buffLevel", key).apply()
+        toast(tr("Đã bật Buff Màn (${level.label} • ${target.first}x${target.second})", "Buff Screen on (${level.label} • ${target.first}x${target.second})"))
     }
 
     private fun aim(on: Boolean) = task {
@@ -1123,7 +1368,7 @@ class MainActivity : Activity() {
             val aimOn = ok && runCatching {
                 sh("settings get secure long_press_timeout", true) == "200" && sh("settings get system pointer_speed", true) == "7"
             }.getOrDefault(false)
-            val buffOn = ok && runCatching { sh("wm size", true).contains("Override size") }.getOrDefault(false)
+            val buffLevel = if (ok) currentLevel() else (prefs().getString("buffLevel", "NONE") ?: "NONE")
             val fast = ok && maxHz > 60 && runCatching {
                 (sh("settings get system min_refresh_rate", true).toFloatOrNull() ?: 0f) > 60f
             }.getOrDefault(false)
@@ -1133,7 +1378,7 @@ class MainActivity : Activity() {
                     syncing = true
                     swBoost.isChecked = boosted
                     swFast.isChecked = quick
-                    swBuff.isChecked = if (ok) buffOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("buff", false)
+                    setBuffUi(buffLevel)
                     swAim.isChecked = if (ok) aimOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("aim", false)
                     swHz?.isChecked = fast
                     extraSwitches.forEachIndexed { i, sw -> sw.isChecked = states[i] }
@@ -1152,7 +1397,8 @@ class MainActivity : Activity() {
     }
 
     private fun enable(on: Boolean) {
-        (listOfNotNull(swGame, swFast, swBuff, swAim, swDnsCell, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
+        buffBtns.forEach { it.isEnabled = on }
+        (listOfNotNull(swGame, swFast, swAim, swDnsCell, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
