@@ -1,6 +1,11 @@
 package com.fixlag.shizuku
 
+import android.accounts.AccountManager
 import android.app.Activity
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.widget.FrameLayout
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.pm.ApplicationInfo
@@ -45,6 +50,43 @@ private val CARD = Color.rgb(28, 24, 30)
 private val RED = Color.rgb(235, 55, 50)
 private val GREEN = Color.rgb(50, 200, 100)
 private val ORANGE = Color.rgb(255, 120, 50)
+private val GOLD = Color.rgb(255, 205, 60)
+private val CYAN = Color.rgb(0, 229, 255)
+private val PURPLE = Color.rgb(176, 75, 255)
+private val BLUE = Color.rgb(61, 139, 255)
+private val FIXED_APPS = listOf(
+    Triple("TikTok", listOf("com.ss.android.ugc.trill", "com.zhiliaoapp.musically"), false),
+    Triple("Free Fire", listOf("com.dts.freefireth"), true),
+    Triple("FREE FIRE VN", listOf("com.dts.freefirevn", "com.dts.freefireth"), true),
+    Triple("FREE FIRE MAX", listOf("com.dts.freefiremax"), true)
+)
+
+private class GridBg : android.graphics.drawable.Drawable() {
+    private val p = Paint().apply {
+        color = 0x2200E5FF
+        strokeWidth = 2f
+    }
+
+    override fun draw(c: Canvas) {
+        c.drawColor(0xFF0A0A12.toInt())
+        var x = 0f
+        while (x < bounds.width()) {
+            c.drawLine(x, 0f, x, bounds.height().toFloat(), p)
+            x += 64f
+        }
+        var y = 0f
+        while (y < bounds.height()) {
+            c.drawLine(0f, y, bounds.width().toFloat(), y, p)
+            y += 64f
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
 private val SCALES = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
 private val GAMES = setOf(
     "com.dts.freefireth", "com.dts.freefiremax",
@@ -113,6 +155,13 @@ class MainActivity : Activity() {
     private lateinit var swFast: Switch
     private lateinit var swBuff: Switch
     private lateinit var swAim: Switch
+    private lateinit var swDnsCell: Switch
+    private lateinit var mainView: LinearLayout
+    private lateinit var loginView: LinearLayout
+    private lateinit var tvShz: TextView
+    private lateinit var appBox: LinearLayout
+    private val tabs = ArrayList<LinearLayout>()
+    private val navButtons = ArrayList<Button>()
     private lateinit var bar: ProgressBar
     private lateinit var tvPct: TextView
     @Volatile private var planned = 1
@@ -138,31 +187,131 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun prefs() = getSharedPreferences("fixlag", Context.MODE_PRIVATE)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        english = getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("en", false)
+        english = prefs().getBoolean("en", false)
         window.statusBarColor = BG
-        val root = LinearLayout(this).apply {
+        val frame = FrameLayout(this)
+        frame.background = GridBg()
+        setContentView(frame)
+
+        mainView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        frame.addView(mainView, FrameLayout.LayoutParams(-1, -1))
+        buildHeader()
+        val holder = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
+            setPadding(dp(12), dp(6), dp(12), dp(12))
         }
-        setContentView(ScrollView(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF160A2A.toInt(), BG, 0xFF2A0A10.toInt())); addView(root) })
+        mainView.addView(ScrollView(this).apply { addView(holder) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        repeat(4) {
+            val tab = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            tabs.add(tab)
+            holder.addView(tab)
+        }
+        buildNav()
+        buildHome(tabs[0])
+        buildGames(tabs[1])
+        buildTools(tabs[2])
+        buildTerminal(tabs[3])
+        loginView = buildLogin()
+        frame.addView(loginView, FrameLayout.LayoutParams(-1, -1))
+        showTab(0)
+        if (prefs().getString("account", null) == null) showLogin() else showMain()
 
-        tvAdmin = label(root, "✦ Admin: TanHoiStore ✦", 22f, Color.WHITE, true)
-        button(root, tr("🛡 AN TOÀN ĐIỆN THOẠI", "🛡 PHONE SAFE")) { safeMode() }.also {
-            it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF0E7A3D.toInt(), 0xFF2ECC71.toInt()))
-                .apply { cornerRadius = dp(14).toFloat() }
-        }
-        button(root, "💬 Zalo: 0335032083") {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://zalo.me/0335032083"))) }
-                .onFailure { log("Zalo: 0335032083") }
-        }
-        button(root, if (english) "🌐 Tiếng Việt" else "🌐 English") {
-            getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("en", !english).apply()
-            recreate()
-        }
+        Shizuku.addBinderReceivedListenerSticky(onBinder)
+        Shizuku.addBinderDeadListener(onDead)
+        Shizuku.addRequestPermissionResultListener(onPerm)
+    }
 
-        val board = card(root, RED)
+    private fun showLogin() {
+        loginView.visibility = View.VISIBLE
+        mainView.visibility = View.GONE
+    }
+
+    private fun showMain() {
+        loginView.visibility = View.GONE
+        mainView.visibility = View.VISIBLE
+    }
+
+    private fun showTab(index: Int) {
+        tabs.forEachIndexed { k, t -> t.visibility = if (k == index) View.VISIBLE else View.GONE }
+        navButtons.forEachIndexed { k, b -> b.setTextColor(if (k == index) GOLD else Color.LTGRAY) }
+    }
+
+    private fun openZalo() {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://zalo.me/0335032083"))) }
+            .onFailure {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Zalo", "0335032083"))
+                toast(tr("Đã sao chép số Zalo Admin", "Admin Zalo number copied"))
+            }
+    }
+
+    private fun chip(parent: LinearLayout, text: String, border: Int, fill: Int, action: () -> Unit) = TextView(this).also {
+        it.text = text
+        it.textSize = 12f
+        it.setTextColor(Color.WHITE)
+        it.typeface = Typeface.DEFAULT_BOLD
+        it.background = box(border, fill)
+        it.setPadding(dp(10), dp(5), dp(10), dp(5))
+        it.gravity = Gravity.CENTER
+        it.setOnClickListener { action() }
+        val params = LinearLayout.LayoutParams(-2, -2)
+        params.setMargins(0, dp(2), 0, dp(2))
+        parent.addView(it, params)
+    }
+
+    private fun buildHeader() {
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(6))
+        }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        label(left, "🛡 TANHOISTORE VIP v2.0", 16f, GOLD, true)
+        tvAdmin = label(left, "Admin: KuroVex", 14f, Color.WHITE, true)
+        header.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tvShz = chip(right, "", GREEN, CARD) { connect() }
+        chip(right, "💬 Zalo Admin", BLUE, Color.rgb(0, 104, 255)) { openZalo() }
+        header.addView(right)
+        mainView.addView(header)
+    }
+
+    private fun buildNav() {
+        val nav = LinearLayout(this).apply { setBackgroundColor(Color.rgb(12, 10, 18)) }
+        val names = listOf(tr("🏠 Trang chủ", "🏠 Home"), tr("🎮 Trò chơi", "🎮 Games"), tr("🛠 Công cụ", "🛠 Tools"), "⌨ Terminal")
+        names.forEachIndexed { i, name ->
+            val b = Button(this).apply {
+                text = name
+                isAllCaps = false
+                textSize = 12f
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener { showTab(i) }
+            }
+            navButtons.add(b)
+            nav.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        mainView.addView(nav)
+    }
+
+    private fun cell(parent: LinearLayout, color: Int, title: String, desc: String): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box(color, CARD)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        label(c, title, 14f, color, true)
+        label(c, desc, 12f, Color.LTGRAY)
+        val params = LinearLayout.LayoutParams(0, -2, 1f)
+        params.setMargins(dp(4), dp(4), dp(4), dp(4))
+        parent.addView(c, params)
+        return c
+    }
+
+    private fun buildHome(tab: LinearLayout) {
+        val board = card(tab, CYAN)
         label(board, tr("THIẾT BỊ: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})", "DEVICE: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})"), 14f, Color.WHITE, true)
         val line = LinearLayout(this).apply { setPadding(0, dp(10), 0, 0) }
         board.addView(line)
@@ -180,22 +329,90 @@ class MainActivity : Activity() {
         tvInfo = label(board, "", 13f, Color.LTGRAY)
         tvTip = label(board, "", 13f, GREEN, true)
 
-        val perms = card(root, Color.DKGRAY)
+        val row1 = LinearLayout(this)
+        val row2 = LinearLayout(this)
+        tab.addView(row1)
+        tab.addView(row2)
+        val on = tr("Bật", "On")
+        val c1 = cell(row1, CYAN, "BUFF MÀN", tr("Độ phân giải & DPI", "Resolution & DPI"))
+        swBuff = toggle(c1, on) { v -> buff(v) }
+        val c2 = cell(row1, PURPLE, tr("CHẾ ĐỘ CHƠI GAME", "GAME MODE"), tr("Khởi chạy game mượt mà", "Launch games smoothly"))
+        button(c2, tr("CHƠI NGAY", "PLAY NOW")) { showTab(1) }
+        val c3 = cell(row2, BLUE, tr("TỐI ƯU HỆ THỐNG", "OPTIMIZE SYSTEM"), tr("Dọn RAM & giảm giật lag", "Free RAM, less lag"))
+        swBoost = toggle(c3, on) { v -> optimize(v) }
+        val c4 = cell(row2, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"))
+        swDnsCell = toggle(c4, on) { v -> runExtra(1, v) }
+
+        button(tab, tr("⚡ KÍCH HOẠT FIX LAG • KẾT NỐI SHIZUKU", "⚡ ACTIVATE FIX LAG • CONNECT SHIZUKU")) { connect() }.also {
+            it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(GOLD, CYAN))
+                .apply { cornerRadius = dp(16).toFloat() }
+            it.setTextColor(Color.BLACK)
+        }
+        label(tab, "VIP v2.0 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
+    }
+
+    private fun buildGames(tab: LinearLayout) {
+        label(tab, tr("GAME & ỨNG DỤNG TỐI ƯU (Nhấn giữ để chỉnh đồ họa)", "OPTIMIZED GAMES & APPS (hold for graphics)"), 14f, GOLD, true)
+        appBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tab.addView(appBox)
+        val games = card(tab, CYAN)
+        label(games, tr("GAME LAUNCHER (nhấn giữ để chỉnh đồ họa)", "GAME LAUNCHER (hold for graphics)"), 14f, Color.WHITE, true)
+        gameBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        games.addView(gameBox)
+        button(games, tr("+ Thêm game / ứng dụng", "+ Add game / app")) { addGame() }
+    }
+
+    private fun renderApps() {
+        appBox.removeAllViews()
+        for ((title, pkgs, isGame) in FIXED_APPS) {
+            val pkg = pkgs.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = box(CYAN, CARD)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            val img = ImageView(this)
+            img.setImageDrawable(runCatching { packageManager.getApplicationIcon(pkg ?: pkgs[0]) }
+                .getOrElse { getDrawable(android.R.drawable.sym_def_app_icon) })
+            row.addView(img, LinearLayout.LayoutParams(dp(48), dp(48)))
+            val name = TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), 0, dp(8), 0)
+            }
+            row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+            val go = Button(this).apply {
+                text = if (isGame) tr("VÀO GAME", "PLAY") else tr("VÀO ỨNG DỤNG", "OPEN")
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF8E1B4C.toInt(), 0xFFE5432F.toInt()))
+                    .apply { cornerRadius = dp(14).toFloat() }
+                setOnClickListener {
+                    val launch = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+                    if (pkg == null || launch == null) toast(tr("Chưa cài đặt", "Not installed"))
+                    else if (isGame) playGame(pkg, launch) else startActivity(launch)
+                }
+            }
+            row.addView(go)
+            row.setOnLongClickListener {
+                if (pkg != null) gameMenu(pkg)
+                true
+            }
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.setMargins(0, dp(6), 0, dp(6))
+            appBox.addView(row, params)
+        }
+    }
+
+    private fun buildTools(tab: LinearLayout) {
+        val perms = card(tab, Color.DKGRAY)
         rowBinder = label(perms, "")
         rowApp = label(perms, "")
         rowPerm = label(perms, "")
 
-        root.addView(Button(this).apply {
-            text = tr("⚡ KẾT NỐI & CẤP QUYỀN SHIZUKU", "⚡ CONNECT SHIZUKU")
-            setTextColor(Color.WHITE)
-            background = box(RED, RED)
-            setOnClickListener { connect() }
-        })
-
-        swBuff = switchCard(root, "🖥  BUFF MÀN") { on -> buff(on) }
-        swAim = switchCard(root, "🎯  NHẸ TÂM • CẢM ỨNG") { on -> aim(on) }
-
-        val actions = card(root, RED)
+        val actions = card(tab, CYAN)
         swGame = toggle(actions, tr("🎮 CHẾ ĐỘ CHƠI GAME", "🎮 GAME MODE")) { on -> gameMode(on) }
         swFast = toggle(actions, tr("⚡ Lướt nhanh (hiệu ứng 0.5x)", "⚡ Fast UI (0.5x animations)")) { on ->
             task {
@@ -204,39 +421,44 @@ class MainActivity : Activity() {
                 log(tr("Lướt nhanh: ", "Fast UI: ") + if (on) tr("đã bật", "on") else tr("đã tắt", "off"))
             }
         }
-        swBoost = toggle(actions, tr("Tối ưu hệ thống", "Optimize system")) { on -> if (on) boost() else animationsOn() }
         swRestore = toggle(actions, tr("Khôi phục mặc định", "Restore defaults")) { on -> if (on) restore() }
         if (maxHz > 60) {
             swHz = toggle(actions, tr("Ép tần số quét ${maxHz}Hz", "Force ${maxHz}Hz")) { on -> setHz(on) }
         } else {
             label(actions, tr("Màn máy chỉ ${maxHz}Hz nên không thể mở khoá 90/120FPS.", "Screen is ${maxHz}Hz only, 90/120FPS impossible."), 12f, ORANGE)
         }
-
-        EXTRAS.forEach { extra ->
-            extraSwitches.add(toggle(actions, tr(extra.title, extra.en)) { on ->
-                task {
-                    sh(if (on) extra.on else extra.off)
-                    log("${tr(extra.title, extra.en)}: ${if (on) tr("đã bật", "on") else tr("đã tắt", "off")}.")
-                }
-            })
+        EXTRAS.forEachIndexed { i, extra ->
+            val sw = toggle(actions, tr(extra.title, extra.en)) { on -> runExtra(i, on) }
+            extraSwitches.add(sw)
+            if (i == 1) sw.visibility = View.GONE
         }
-        button(root, tr("⏱ Hẹn giờ tắt ứng dụng", "⏱ App close timer")) { timerDialog() }
+        swAim = switchCard(tab, "🎯  NHẸ TÂM • CẢM ỨNG") { on -> aim(on) }
 
-        button(root, tr("🎯 Tăng tốc game (biên dịch)", "🎯 Speed up a game (compile)")) { compileDialog() }
+        button(tab, tr("⏱ Hẹn giờ tắt ứng dụng", "⏱ App close timer")) { timerDialog() }
+        button(tab, tr("🎯 Tăng tốc game (biên dịch)", "🎯 Speed up a game (compile)")) { compileDialog() }
+        button(tab, tr("❄ Đóng băng ứng dụng", "❄ Freeze apps")) { freezeDialog() }
+        button(tab, tr("🧹 Dọn app nền (ép dừng)", "🧹 Stop background apps")) { boost() }
+        button(tab, tr("Xem mức dùng pin", "Battery usage")) { open(Intent.ACTION_POWER_USAGE_SUMMARY) }
+        button(tab, tr("Xem dữ liệu di động", "Data usage")) { open(Settings.ACTION_DATA_USAGE_SETTINGS) }
+        button(tab, tr("Cài đặt VPN", "VPN settings")) { open(Settings.ACTION_VPN_SETTINGS) }
+        button(tab, tr("🛡 AN TOÀN ĐIỆN THOẠI", "🛡 PHONE SAFE")) { safeMode() }.also {
+            it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF0E7A3D.toInt(), 0xFF2ECC71.toInt()))
+                .apply { cornerRadius = dp(14).toFloat() }
+        }
+        button(tab, if (english) "🌐 Tiếng Việt" else "🌐 English") {
+            prefs().edit().putBoolean("en", !english).apply()
+            recreate()
+        }
+        button(tab, tr("Đăng xuất tài khoản", "Sign out")) {
+            prefs().edit().remove("account").apply()
+            showLogin()
+        }
+    }
 
-        val games = card(root, RED)
-        label(games, tr("GAME LAUNCHER (nhấn giữ để chỉnh đồ họa)", "GAME LAUNCHER (hold for graphics)"), 14f, Color.WHITE, true)
-        gameBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        games.addView(gameBox)
-        button(games, tr("+ Thêm game", "+ Add game")) { addGame() }
-        button(root, tr("❄ Đóng băng ứng dụng", "❄ Freeze apps")) { freezeDialog() }
-        button(root, tr("Xem mức dùng pin", "Battery usage")) { open(Intent.ACTION_POWER_USAGE_SUMMARY) }
-        button(root, tr("Xem dữ liệu di động", "Data usage")) { open(Settings.ACTION_DATA_USAGE_SETTINGS) }
-        button(root, tr("Cài đặt VPN", "VPN settings")) { open(Settings.ACTION_VPN_SETTINGS) }
-
-        val terminal = card(root, GREEN)
+    private fun buildTerminal(tab: LinearLayout) {
+        val terminal = card(tab, GREEN)
         terminal.background = box(GREEN, Color.BLACK)
-        label(terminal, "▌TERMINAL // SHIZUKU SHELL", 13f, GREEN, true)
+        label(terminal, "▌TERMINAL // SHIZUKU SHELL v2.0", 13f, GREEN, true)
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(GREEN)
@@ -246,10 +468,85 @@ class MainActivity : Activity() {
         tvPct = label(terminal, "0%", 13f, GREEN, true)
         tvLog = label(terminal, logText, 12f, GREEN)
         tvLog.typeface = Typeface.MONOSPACE
+    }
 
-        Shizuku.addBinderReceivedListenerSticky(onBinder)
-        Shizuku.addBinderDeadListener(onDead)
-        Shizuku.addRequestPermissionResultListener(onPerm)
+    private fun buildLogin(): LinearLayout {
+        val v = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        label(v, "🛡", 56f, GOLD, true).gravity = Gravity.CENTER
+        label(v, "TANHOISTORE VIP  v2.0", 22f, GOLD, true).gravity = Gravity.CENTER
+        label(v, "✦ Admin: KuroVex • v2.0 ✦", 13f, Color.LTGRAY).gravity = Gravity.CENTER
+        val panel = card(v, CYAN)
+        val google = Button(this)
+        val g = SpannableString("G  " + tr("Tiếp tục với Google", "Continue with Google"))
+        g.setSpan(ForegroundColorSpan(Color.rgb(66, 133, 244)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        google.text = g
+        google.isAllCaps = false
+        google.setTextColor(Color.BLACK)
+        google.background = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = dp(14).toFloat()
+        }
+        google.setOnClickListener {
+            runCatching {
+                startActivityForResult(AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null), 77)
+            }.onFailure { toast(tr("Máy không mở được trình chọn tài khoản", "Cannot open the account chooser")) }
+        }
+        panel.addView(google, LinearLayout.LayoutParams(-1, -2))
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: Build.MODEL
+        label(panel, "HWID: KV2-" + id.take(8).uppercase(), 12f, Color.LTGRAY).gravity = Gravity.CENTER
+        button(v, "💬 " + tr("Liên hệ Zalo Admin • Hỗ trợ 24/7", "Contact Zalo Admin • Support 24/7")) { openZalo() }.also {
+            it.background = GradientDrawable().apply {
+                setColor(Color.rgb(0, 104, 255))
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+        label(v, "TanHoiStore VIP v2.0", 12f, Color.GRAY).gravity = Gravity.CENTER
+        label(v, tr("Bỏ qua →", "Skip →"), 13f, Color.LTGRAY).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                prefs().edit().putString("account", "guest").apply()
+                showMain()
+            }
+        }
+        return v
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 77 && resultCode == RESULT_OK) {
+            val name = data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+            if (name != null) {
+                prefs().edit().putString("account", name).apply()
+                showMain()
+            }
+        }
+    }
+
+    private fun runExtra(i: Int, on: Boolean) = task {
+        val extra = EXTRAS[i]
+        sh(if (on) extra.on else extra.off)
+        log("${tr(extra.title, extra.en)}: ${if (on) tr("đã bật", "on") else tr("đã tắt", "off")}.")
+    }
+
+    private fun optimize(on: Boolean) = task {
+        if (on) {
+            plan(6)
+            SCALES.forEach { sh("settings put global $it 0") }
+            runCatching { sh("am kill-all") }
+            runCatching { sh("pm trim-caches 999G") }
+            runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
+                .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
+            log(tr("Đã bật Tối ưu hệ thống.", "System optimization on."))
+        } else {
+            plan(4)
+            SCALES.forEach { sh("settings put global $it 1") }
+            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
+            log(tr("Đã tắt Tối ưu hệ thống.", "System optimization off."))
+        }
     }
 
     override fun onResume() {
@@ -257,6 +554,7 @@ class MainActivity : Activity() {
         ticker.run()
         led.run()
         renderGames()
+        renderApps()
         refresh()
         endGame()
     }
@@ -621,24 +919,21 @@ class MainActivity : Activity() {
     }
 
     private fun buff(on: Boolean) = task {
+        plan(2)
         if (!on) {
-            plan(6)
             sh("wm size reset")
             sh("wm density reset")
-            SCALES.forEach { sh("settings put global $it 1") }
-            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
             saveFlag("buff", false)
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        plan(8)
-        sh("wm size 1680x3733")
+        sh("wm size 1440x3200")
         var applied = false
         repeat(6) {
             if (!applied) {
-                Thread.sleep(400)
+                Thread.sleep(300)
                 val found = Regex("Override size:\\s*(\\d+)x(\\d+)").find(sh("wm size", true))
-                applied = found != null && found.groupValues[1] == "1680" && found.groupValues[2] == "3733"
+                applied = found != null && found.groupValues[1] == "1440" && found.groupValues[2] == "3200"
             }
         }
         if (!applied) {
@@ -647,14 +942,9 @@ class MainActivity : Activity() {
             toast(tr("Thiết bị không hỗ trợ độ phân giải này", "This device does not support this resolution"))
             return@task
         }
-        sh("wm density 822")
-        SCALES.forEach { sh("settings put global $it 0") }
-        runCatching { sh("am kill-all") }
-        runCatching { sh("pm trim-caches 999G") }
-        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
-            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
+        sh("wm density 548")
         saveFlag("buff", true)
-        toast(tr("Đã bật Buff Màn (3733x1680) + Tối ưu FPS", "Buff Screen (3733x1680) + FPS tuning on"))
+        toast(tr("Đã bật Buff Màn", "Buff Screen on"))
     }
 
     private fun aim(on: Boolean) = task {
@@ -823,6 +1113,8 @@ class MainActivity : Activity() {
         val ok = granted()
         mark(rowBinder, alive(), tr("Dịch vụ Shizuku", "Shizuku service"), tr("ĐANG CHẠY", "RUNNING"), tr("CHƯA CHẠY", "STOPPED"))
         mark(rowApp, installed, tr("Ứng dụng Shizuku", "Shizuku app"), tr("ĐÃ CÀI", "INSTALLED"), tr("CHƯA CÀI", "MISSING"))
+        tvShz.text = if (ok) "● Shizuku: Connected" else "● " + tr("Chưa chạy", "Not running")
+        tvShz.setTextColor(if (ok) GREEN else RED)
         mark(rowPerm, ok, tr("Quyền Shell ADB", "ADB shell permission"), tr("ĐÃ CẤP", "GRANTED"), tr("CHƯA CẤP", "NOT GRANTED"))
         if (busy) return
         val quick = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0.5f }
@@ -845,6 +1137,7 @@ class MainActivity : Activity() {
                     swAim.isChecked = if (ok) aimOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("aim", false)
                     swHz?.isChecked = fast
                     extraSwitches.forEachIndexed { i, sw -> sw.isChecked = states[i] }
+                    swDnsCell.isChecked = states[1]
                     swGame.isChecked = GAME_MODE.count { states[it] } >= 3
                     swRestore.isChecked = false
                     syncing = false
@@ -859,7 +1152,7 @@ class MainActivity : Activity() {
     }
 
     private fun enable(on: Boolean) {
-        (listOfNotNull(swGame, swFast, swBuff, swAim, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
+        (listOfNotNull(swGame, swFast, swBuff, swAim, swDnsCell, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
@@ -894,7 +1187,7 @@ class MainActivity : Activity() {
 
     private fun box(stroke: Int, fill: Int) = GradientDrawable().apply {
         setColor(fill)
-        cornerRadius = dp(18).toFloat()
+        cornerRadius = dp(16).toFloat()
         setStroke(dp(1), stroke)
     }
 
