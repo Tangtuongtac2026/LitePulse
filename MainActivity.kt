@@ -147,17 +147,6 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF160A2A.toInt(), BG, 0xFF2A0A10.toInt())); addView(root) })
 
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val avatar = ImageView(this).apply {
-            setImageDrawable(packageManager.getApplicationIcon(packageName))
-            setPadding(0, 0, dp(12), 0)
-        }
-        head.addView(avatar, LinearLayout.LayoutParams(dp(68), dp(56)))
-        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        label(titles, "FPS PULSE", 20f, Color.WHITE, true)
-        label(titles, "// CONTROL BOARD VIP", 13f, RED)
-        head.addView(titles)
-        root.addView(head)
         tvAdmin = label(root, "✦ Admin: TanHoiStore ✦", 22f, Color.WHITE, true)
         button(root, tr("🛡 AN TOÀN ĐIỆN THOẠI", "🛡 PHONE SAFE")) { safeMode() }.also {
             it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF0E7A3D.toInt(), 0xFF2ECC71.toInt()))
