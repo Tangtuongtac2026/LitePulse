@@ -112,6 +112,7 @@ class MainActivity : Activity() {
     private lateinit var swGame: Switch
     private lateinit var swFast: Switch
     private lateinit var swBuff: Switch
+    private lateinit var swAim: Switch
     private lateinit var bar: ProgressBar
     private lateinit var tvPct: TextView
     @Volatile private var planned = 1
@@ -191,29 +192,8 @@ class MainActivity : Activity() {
             setOnClickListener { connect() }
         })
 
-        val buffCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = box(RED, CARD)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
-        }
-        val buffTitle = TextView(this).apply {
-            text = "🖥  BUFF MÀN"
-            textSize = 16f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        buffCard.addView(buffTitle, LinearLayout.LayoutParams(0, -2, 1f))
-        swBuff = Switch(this).also {
-            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            it.thumbTintList = ColorStateList(states, intArrayOf(RED, Color.LTGRAY))
-            it.trackTintList = ColorStateList(states, intArrayOf(RED, Color.GRAY))
-            it.setOnCheckedChangeListener { _, on -> if (!syncing) buff(on) }
-        }
-        buffCard.addView(swBuff)
-        val buffParams = LinearLayout.LayoutParams(-1, -2)
-        buffParams.setMargins(0, dp(8), 0, dp(8))
-        root.addView(buffCard, buffParams)
+        swBuff = switchCard(root, "🖥  BUFF MÀN") { on -> buff(on) }
+        swAim = switchCard(root, "🎯  NHẸ TÂM • CẢM ỨNG") { on -> aim(on) }
 
         val actions = card(root, RED)
         swGame = toggle(actions, tr("🎮 CHẾ ĐỘ CHƠI GAME", "🎮 GAME MODE")) { on -> gameMode(on) }
@@ -609,6 +589,37 @@ class MainActivity : Activity() {
         getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("buff", on).apply()
     }
 
+    private fun switchCard(parent: LinearLayout, title: String, action: (Boolean) -> Unit): Switch {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = box(RED, CARD)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+        }
+        val name = TextView(this).apply {
+            text = title
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        val sw = Switch(this).also {
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            it.thumbTintList = ColorStateList(states, intArrayOf(RED, Color.LTGRAY))
+            it.trackTintList = ColorStateList(states, intArrayOf(RED, Color.GRAY))
+            it.setOnCheckedChangeListener { _, on -> if (!syncing) action(on) }
+        }
+        row.addView(sw)
+        val params = LinearLayout.LayoutParams(-1, -2)
+        params.setMargins(0, dp(6), 0, dp(6))
+        parent.addView(row, params)
+        return sw
+    }
+
+    private fun saveFlag(key: String, on: Boolean) {
+        getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean(key, on).apply()
+    }
+
     private fun buff(on: Boolean) = task {
         if (!on) {
             plan(6)
@@ -616,27 +627,57 @@ class MainActivity : Activity() {
             sh("wm density reset")
             SCALES.forEach { sh("settings put global $it 1") }
             runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
-            saveBuff(false)
+            saveFlag("buff", false)
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        plan(9)
-        sh("wm size 1440x3200")
-        Thread.sleep(400)
-        if (!sh("wm size").contains("Override size: 1440x3200")) {
+        plan(8)
+        sh("wm size 1680x3733")
+        var applied = false
+        repeat(6) {
+            if (!applied) {
+                Thread.sleep(400)
+                val found = Regex("Override size:\\s*(\\d+)x(\\d+)").find(sh("wm size", true))
+                applied = found != null && found.groupValues[1] == "1680" && found.groupValues[2] == "3733"
+            }
+        }
+        if (!applied) {
             sh("wm size reset")
-            saveBuff(false)
+            saveFlag("buff", false)
             toast(tr("Thiết bị không hỗ trợ độ phân giải này", "This device does not support this resolution"))
             return@task
         }
-        sh("wm density 548")
+        sh("wm density 822")
         SCALES.forEach { sh("settings put global $it 0") }
         runCatching { sh("am kill-all") }
         runCatching { sh("pm trim-caches 999G") }
         runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
             .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
-        saveBuff(true)
-        toast(tr("Đã bật Buff Màn + Tối ưu FPS", "Buff Screen + FPS tuning on"))
+        saveFlag("buff", true)
+        toast(tr("Đã bật Buff Màn (3733x1680) + Tối ưu FPS", "Buff Screen (3733x1680) + FPS tuning on"))
+    }
+
+    private fun aim(on: Boolean) = task {
+        val commands = if (on) {
+            listOf(
+                "settings put system pointer_speed 7",
+                "settings put secure long_press_timeout 200",
+                "settings put secure multi_press_timeout 200"
+            )
+        } else {
+            listOf(
+                "settings put system pointer_speed 0",
+                "settings put secure long_press_timeout 400",
+                "settings put secure multi_press_timeout 300"
+            )
+        }
+        plan(commands.size)
+        var skipped = 0
+        commands.forEach { runCatching { sh(it) }.onFailure { skipped++ } }
+        if (skipped > 0) log(tr("Bỏ qua $skipped lệnh máy không hỗ trợ.", "Skipped $skipped unsupported commands."))
+        saveFlag("aim", on)
+        toast(if (on) tr("Đã bật Nhẹ Tâm • Giảm trễ cảm ứng", "Light Aim • Touch delay reduced")
+            else tr("Đã tắt Nhẹ Tâm (Khôi phục mặc định)", "Light Aim off (defaults restored)"))
     }
 
     private fun gameMode(on: Boolean) = task {
@@ -787,6 +828,9 @@ class MainActivity : Activity() {
         val quick = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0.5f }
         val boosted = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }
         io.execute {
+            val aimOn = ok && runCatching {
+                sh("settings get secure long_press_timeout", true) == "200" && sh("settings get system pointer_speed", true) == "7"
+            }.getOrDefault(false)
             val buffOn = ok && runCatching { sh("wm size", true).contains("Override size") }.getOrDefault(false)
             val fast = ok && maxHz > 60 && runCatching {
                 (sh("settings get system min_refresh_rate", true).toFloatOrNull() ?: 0f) > 60f
@@ -798,6 +842,7 @@ class MainActivity : Activity() {
                     swBoost.isChecked = boosted
                     swFast.isChecked = quick
                     swBuff.isChecked = if (ok) buffOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("buff", false)
+                    swAim.isChecked = if (ok) aimOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("aim", false)
                     swHz?.isChecked = fast
                     extraSwitches.forEachIndexed { i, sw -> sw.isChecked = states[i] }
                     swGame.isChecked = GAME_MODE.count { states[it] } >= 3
@@ -814,7 +859,7 @@ class MainActivity : Activity() {
     }
 
     private fun enable(on: Boolean) {
-        (listOfNotNull(swGame, swFast, swBuff, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
+        (listOfNotNull(swGame, swFast, swBuff, swAim, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
