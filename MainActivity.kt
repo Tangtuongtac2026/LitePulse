@@ -622,36 +622,32 @@ class MainActivity : Activity() {
 
     private fun buff(on: Boolean) = task {
         if (!on) {
-            plan(2)
+            plan(6)
             sh("wm size reset")
             sh("wm density reset")
+            SCALES.forEach { sh("settings put global $it 1") }
+            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
             saveBuff(false)
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        plan(5)
-        val size = Regex("Physical size: (\\d+)x(\\d+)").find(sh("wm size"))
-            ?: error("Không đọc được kích thước màn hình")
-        val density = Regex("Physical density: (\\d+)").find(sh("wm density"))
-            ?: error("Không đọc được mật độ điểm ảnh")
-        val origWidth = size.groupValues[1].toInt()
-        val origHeight = size.groupValues[2].toInt()
-        val origDpi = density.groupValues[1].toInt()
-        val targetWidth = 2440
-        val scale = 2440f / origWidth
-        val targetHeight = ((origHeight * scale).toInt() / 2) * 2
-        val autoDpi = (origDpi * scale).toInt()
-        sh("wm size ${targetWidth}x$targetHeight")
+        plan(9)
+        sh("wm size 1440x3200")
         Thread.sleep(400)
-        if (sh("wm size").contains("Override size: ${targetWidth}x$targetHeight")) {
-            sh("wm density $autoDpi")
-            saveBuff(true)
-            toast(tr("Đã bật Buff Màn (${targetWidth}x$targetHeight)", "Buff Screen on (${targetWidth}x$targetHeight)"))
-        } else {
+        if (!sh("wm size").contains("Override size: 1440x3200")) {
             sh("wm size reset")
             saveBuff(false)
             toast(tr("Thiết bị không hỗ trợ độ phân giải này", "This device does not support this resolution"))
+            return@task
         }
+        sh("wm density 548")
+        SCALES.forEach { sh("settings put global $it 0") }
+        runCatching { sh("am kill-all") }
+        runCatching { sh("pm trim-caches 999G") }
+        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
+            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
+        saveBuff(true)
+        toast(tr("Đã bật Buff Màn + Tối ưu FPS", "Buff Screen + FPS tuning on"))
     }
 
     private fun gameMode(on: Boolean) = task {
