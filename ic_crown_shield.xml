@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo vương miện vàng kim lồng trong khiên viền vàng (84dp). Gradient cần minSdk 24+. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="84dp"
+    android:height="84dp"
+    android:viewportWidth="84"
+    android:viewportHeight="84">
+
+    <!-- Khiên -->
+    <path
+        android:fillColor="#1A1405"
+        android:pathData="M42,5 L72,15 L72,40 C72,58 58,72 42,79 C26,72 12,58 12,40 L12,15 Z"
+        android:strokeWidth="3.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="72"
+                android:endY="79"
+                android:startX="12"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#FFD700" android:offset="0" />
+                <item android:color="#FFA000" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Viền sáng bên trong -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M42,11 L66,19 L66,40 C66,54 55,65 42,71 C29,65 18,54 18,40 L18,19 Z"
+        android:strokeColor="#44FFD700"
+        android:strokeWidth="1" />
+
+    <!-- Thân vương miện -->
+    <path android:pathData="M25,52 L21,30 L33,40 L42,24 L51,40 L63,30 L59,52 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="42"
+                android:endY="52"
+                android:startX="42"
+                android:startY="24"
+                android:type="linear">
+                <item android:color="#FFE57F" android:offset="0" />
+                <item android:color="#FFD700" android:offset="0.45" />
+                <item android:color="#FFA000" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Đế vương miện -->
+    <path android:pathData="M26,55 L58,55 L58,61 L26,61 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="58"
+                android:endY="61"
+                android:startX="26"
+                android:startY="55"
+                android:type="linear">
+                <item android:color="#FFD700" android:offset="0" />
+                <item android:color="#FF8F00" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Ngọc ở đỉnh -->
+    <path
+        android:fillColor="#FFF8E1"
+        android:pathData="M18.5,28 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path
+        android:fillColor="#FFF8E1"
+        android:pathData="M39.5,22 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path
+        android:fillColor="#FFF8E1"
+        android:pathData="M60.5,28 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+
+    <!-- Ngọc đỏ giữa -->
+    <path
+        android:fillColor="#FF1744"
+        android:pathData="M42,38 L45.5,44 L42,50 L38.5,44 Z" />
+</vector>
