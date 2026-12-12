@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     companion object { @Volatile private var logText = "" }
 
     private val io = Executors.newSingleThreadExecutor()
+    private val urgentIo = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
     private var busy = false
     private var syncing = false
@@ -276,6 +277,7 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(onDead)
         Shizuku.removeRequestPermissionResultListener(onPerm)
         io.shutdown()
+        urgentIo.shutdown()
         super.onDestroy()
     }
 
@@ -350,17 +352,21 @@ class MainActivity : Activity() {
         return out
     }
 
-    private fun task(work: () -> Unit) {
+    private fun task(urgent: Boolean = false, work: () -> Unit) {
         if (!granted()) {
             log(tr("Chưa có quyền Shizuku.", "No Shizuku permission."))
             refresh()
+            return
+        }
+        if (busy && !urgent) {
+            log(tr("Đang chạy việc trước, đợi xong rồi bấm lại.", "Previous job is running, retry shortly."))
             return
         }
         busy = true
         enable(false)
         log(tr("Đang chạy lệnh…", "Running…"))
         plan(1)
-        io.execute {
+        (if (urgent) urgentIo else io).execute {
             val t0 = System.currentTimeMillis()
             try {
                 work()
@@ -539,7 +545,7 @@ class MainActivity : Activity() {
             .setNegativeButton(tr("Huỷ", "Cancel"), null).show()
     }
 
-    private fun safeMode() = task {
+    private fun safeMode() = task(true) {
         plan(12 + saved("frozen").size + saved("games").size * 2)
         var failed = 0
         fun exec(cmd: String) {
@@ -609,6 +615,10 @@ class MainActivity : Activity() {
             startActivity(launch)
             return
         }
+        if (busy) {
+            startActivity(launch)
+            return
+        }
         getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("inGame", true).apply()
         task {
             plan(GAME_MODE.size + (if (maxHz > 60) 1 else 0) + (if (l != 2) 2 else 0))
@@ -625,7 +635,7 @@ class MainActivity : Activity() {
 
     private fun endGame() {
         val prefs = getSharedPreferences("fixlag", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("inGame", false) || !granted()) return
+        if (!prefs.getBoolean("inGame", false) || !granted() || busy) return
         prefs.edit().putBoolean("inGame", false).apply()
         task {
             GAME_MODE.forEach { runCatching { sh(EXTRAS[it].off) } }
@@ -664,11 +674,13 @@ class MainActivity : Activity() {
             return
         }
         pickApp(tr("Chọn game", "Choose a game"), launchable()) { pkg ->
-            task {
-                log(tr("Đang biên dịch, có thể mất vài phút…", "Compiling, may take a few minutes…"))
-                val out = sh("cmd package compile -m speed -f $pkg")
+            log(tr("Đang biên dịch ${appName(pkg)} chạy ngầm (1-5 phút), vẫn dùng app bình thường.", "Compiling ${appName(pkg)} in background (1-5 min), app stays usable."))
+            term("$ cmd package compile -m speed -f $pkg")
+            Thread {
+                val out = runCatching { sh("cmd package compile -m speed -f $pkg", true) }
+                    .getOrElse { it.cause?.message ?: it.message ?: "error" }
                 log("${appName(pkg)}: $out")
-            }
+            }.start()
         }
     }
 
