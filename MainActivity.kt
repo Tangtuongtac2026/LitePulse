@@ -612,18 +612,46 @@ class MainActivity : Activity() {
             .setNegativeButton(tr("Giữ nguyên", "Keep"), null).show()
     }
 
+    private fun toast(message: String) {
+        ui.post { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun saveBuff(on: Boolean) {
+        getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("buff", on).apply()
+    }
+
     private fun buff(on: Boolean) = task {
-        plan(2)
-        if (on) {
-            sh("wm size 2440x5000")
-            sh("wm density 960")
-        } else {
+        if (!on) {
+            plan(2)
             sh("wm size reset")
             sh("wm density reset")
+            saveBuff(false)
+            toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
+            return@task
         }
-        getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("buff", on).apply()
-        val message = if (on) tr("Đã bật Buff Màn", "Buff Screen on") else tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)")
-        ui.post { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+        plan(5)
+        val size = Regex("Physical size: (\\d+)x(\\d+)").find(sh("wm size"))
+            ?: error("Không đọc được kích thước màn hình")
+        val density = Regex("Physical density: (\\d+)").find(sh("wm density"))
+            ?: error("Không đọc được mật độ điểm ảnh")
+        val origWidth = size.groupValues[1].toInt()
+        val origHeight = size.groupValues[2].toInt()
+        val origDpi = density.groupValues[1].toInt()
+        val targetWidth = 2440
+        val scale = 2440f / origWidth
+        val targetHeight = ((origHeight * scale).toInt() / 2) * 2
+        val autoDpi = (origDpi * scale).toInt()
+        sh("wm size ${targetWidth}x$targetHeight")
+        Thread.sleep(400)
+        if (sh("wm size").contains("Override size: ${targetWidth}x$targetHeight")) {
+            sh("wm density $autoDpi")
+            saveBuff(true)
+            toast(tr("Đã bật Buff Màn (${targetWidth}x$targetHeight)", "Buff Screen on (${targetWidth}x$targetHeight)"))
+        } else {
+            sh("wm size reset")
+            saveBuff(false)
+            toast(tr("Thiết bị không hỗ trợ độ phân giải này", "This device does not support this resolution"))
+        }
     }
 
     private fun gameMode(on: Boolean) = task {
