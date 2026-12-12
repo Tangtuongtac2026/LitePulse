@@ -34,6 +34,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.concurrent.Executors
@@ -110,6 +111,7 @@ class MainActivity : Activity() {
     private lateinit var swBoost: Switch
     private lateinit var swGame: Switch
     private lateinit var swFast: Switch
+    private lateinit var swBuff: Switch
     private lateinit var bar: ProgressBar
     private lateinit var tvPct: TextView
     @Volatile private var planned = 1
@@ -199,6 +201,30 @@ class MainActivity : Activity() {
             background = box(RED, RED)
             setOnClickListener { connect() }
         })
+
+        val buffCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = box(RED, CARD)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+        }
+        val buffTitle = TextView(this).apply {
+            text = "🖥  BUFF MÀN"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        buffCard.addView(buffTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        swBuff = Switch(this).also {
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            it.thumbTintList = ColorStateList(states, intArrayOf(RED, Color.LTGRAY))
+            it.trackTintList = ColorStateList(states, intArrayOf(RED, Color.GRAY))
+            it.setOnCheckedChangeListener { _, on -> if (!syncing) buff(on) }
+        }
+        buffCard.addView(swBuff)
+        val buffParams = LinearLayout.LayoutParams(-1, -2)
+        buffParams.setMargins(0, dp(8), 0, dp(8))
+        root.addView(buffCard, buffParams)
 
         val actions = card(root, RED)
         swGame = toggle(actions, tr("🎮 CHẾ ĐỘ CHƠI GAME", "🎮 GAME MODE")) { on -> gameMode(on) }
@@ -586,6 +612,20 @@ class MainActivity : Activity() {
             .setNegativeButton(tr("Giữ nguyên", "Keep"), null).show()
     }
 
+    private fun buff(on: Boolean) = task {
+        plan(2)
+        if (on) {
+            sh("wm size 2440x5000")
+            sh("wm density 960")
+        } else {
+            sh("wm size reset")
+            sh("wm density reset")
+        }
+        getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit().putBoolean("buff", on).apply()
+        val message = if (on) tr("Đã bật Buff Màn", "Buff Screen on") else tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)")
+        ui.post { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+    }
+
     private fun gameMode(on: Boolean) = task {
         plan(GAME_MODE.size)
         var done = 0
@@ -734,6 +774,7 @@ class MainActivity : Activity() {
         val quick = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0.5f }
         val boosted = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }
         io.execute {
+            val buffOn = ok && runCatching { sh("wm size", true).contains("Override size") }.getOrDefault(false)
             val fast = ok && maxHz > 60 && runCatching {
                 (sh("settings get system min_refresh_rate", true).toFloatOrNull() ?: 0f) > 60f
             }.getOrDefault(false)
@@ -743,6 +784,7 @@ class MainActivity : Activity() {
                     syncing = true
                     swBoost.isChecked = boosted
                     swFast.isChecked = quick
+                    swBuff.isChecked = if (ok) buffOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("buff", false)
                     swHz?.isChecked = fast
                     extraSwitches.forEachIndexed { i, sw -> sw.isChecked = states[i] }
                     swGame.isChecked = GAME_MODE.count { states[it] } >= 3
@@ -759,7 +801,7 @@ class MainActivity : Activity() {
     }
 
     private fun enable(on: Boolean) {
-        (listOfNotNull(swGame, swFast, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
+        (listOfNotNull(swGame, swFast, swBuff, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
