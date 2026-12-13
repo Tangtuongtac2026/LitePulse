@@ -1707,6 +1707,8 @@ class CrosshairService : Service() {
     private var cross: CrosshairView? = null
     private var crossParams: WindowManager.LayoutParams? = null
     private var menu: View? = null
+    private var handle: View? = null
+    @Volatile private var stopping = false
     private var reader: Process? = null
     @Volatile private var fingers = 0
     private val taps = ArrayList<Long>()
@@ -1728,12 +1730,15 @@ class CrosshairService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (cPrefs(this).getBoolean("handle", true)) showHandle()
         if (reader == null) watchTouches()
         if (intent?.action == ACTION_MENU) showMenu()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        stopping = true
+        hideHandle()
         hideMenu()
         cross?.let { runCatching { wm.removeView(it) } }
         cross = null
@@ -1755,7 +1760,7 @@ class CrosshairService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "cross") else Notification.Builder(this)
         builder.setSmallIcon(android.R.drawable.ic_menu_view)
             .setContentTitle("Tâm súng ảo đang bật")
-            .setContentText("Chạm 3 ngón 3 lần để mở menu")
+            .setContentText("Chạm 3 ngón 3 lần hoặc bấm nút ⚙ để mở menu")
             .addAction(android.R.drawable.ic_menu_edit, "Mở menu", open)
             .addAction(android.R.drawable.ic_delete, "Tắt tâm", stop)
         val notification = builder.build()
@@ -1793,44 +1798,84 @@ class CrosshairService : Service() {
         }
     }
 
+    private fun say(message: String) {
+        handler.post { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun tripleTap(downs: ArrayList<Long>): Boolean {
+        var groups = 0
+        var size = 1
+        for (i in 1..downs.size) {
+            if (i < downs.size && downs[i] - downs[i - 1] <= 250) {
+                size++
+            } else {
+                if (size >= 3) groups++
+                size = 1
+            }
+        }
+        return groups >= 3
+    }
+
     private fun watchTouches() {
-        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            say("Chưa có Shizuku: mở menu bằng nút ⚙ hoặc thông báo")
+            return
+        }
         Thread {
+            var sample: String? = null
             try {
-                val proc = shizukuProcess("getevent -lq")
+                val proc = shizukuProcess("getevent -lqt")
                 reader = proc
-                val active = HashSet<Int>()
-                var slot = 0
+                val downs = ArrayList<Long>()
+                say("Đã bật nhận diện chạm 3 ngón")
                 proc.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
-                        val isSlot = line.contains("ABS_MT_SLOT")
-                        if (!isSlot && !line.contains("ABS_MT_TRACKING_ID")) continue
+                        if (sample == null) sample = line
+                        if (!line.contains("ABS_MT_TRACKING_ID")) continue
                         val value = line.trim().substringAfterLast(' ')
-                        if (isSlot) {
-                            slot = value.toIntOrNull(16) ?: 0
-                        } else if (value == "ffffffff") {
-                            active.remove(slot)
-                        } else {
-                            active.add(slot)
+                        if (value == "ffffffff") continue
+                        val ts = line.substringAfter('[', "").substringBefore(']', "").trim().toDoubleOrNull()
+                        val now = if (ts != null) (ts * 1000).toLong() else System.currentTimeMillis()
+                        downs.add(now)
+                        downs.removeAll { now - it > 1200 }
+                        if (tripleTap(downs)) {
+                            downs.clear()
+                            handler.post { if (menu == null) showMenu() }
                         }
-                        val before = fingers
-                        fingers = active.size
-                        if (before < 3 && fingers >= 3) onThreeFingerTap()
                     }
                 }
             } catch (e: Exception) {
             }
+            reader = null
+            if (!stopping) say("Nhận diện 3 ngón dừng: " + (sample ?: "không có dữ liệu"))
         }.start()
     }
 
-    private fun onThreeFingerTap() {
-        val now = System.currentTimeMillis()
-        taps.add(now)
-        taps.removeAll { now - it > 1200 }
-        if (taps.size >= 3) {
-            taps.clear()
-            handler.post { if (menu == null) showMenu() }
+    private fun showHandle() {
+        if (handle != null || !Settings.canDrawOverlays(this)) return
+        val v = TextView(this)
+        v.text = "⚙"
+        v.textSize = 16f
+        v.gravity = Gravity.CENTER
+        v.setTextColor(Color.WHITE)
+        v.background = GradientDrawable().apply {
+            setColor(0x99B026FF.toInt())
+            cornerRadius = dp(17).toFloat()
         }
+        v.alpha = 0.55f
+        v.setOnClickListener { showMenu() }
+        val params = overlayParams(dp(34), dp(34), true)
+        params.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        try {
+            wm.addView(v, params)
+            handle = v
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun hideHandle() {
+        handle?.let { runCatching { wm.removeView(it) } }
+        handle = null
     }
 
     @Suppress("DEPRECATION")
@@ -2068,6 +2113,15 @@ class CrosshairService : Service() {
         moveRow.addView(box, boxParams)
         moveRow.addView(lock)
         right.addView(moveRow)
+        val handleSwitch = Switch(this)
+        handleSwitch.text = "⚙ NÚT MENU NHỎ (cạnh trái)"
+        handleSwitch.setTextColor(Color.WHITE)
+        handleSwitch.isChecked = p.getBoolean("handle", true)
+        handleSwitch.setOnCheckedChangeListener { _, on ->
+            p.edit().putBoolean("handle", on).apply()
+            if (on) showHandle() else hideHandle()
+        }
+        right.addView(handleSwitch)
 
         val close = menuButton("HIDE • Đóng menu (chạm 3 ngón 3 lần để mở lại)") { hideMenu() }
         root.addView(close)
