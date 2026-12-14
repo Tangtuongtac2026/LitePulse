@@ -74,9 +74,9 @@ private val FIXED_APPS = listOf(
 private class BuffLevel(val key: String, val label: String, val hint: String, val hintEn: String, val color: Int, val scale: Float)
 
 private val BUFF_LEVELS = listOf(
-    BuffLevel("YEU", "YẾU", "1.5x • Nhẹ GPU", "1.5x • Light", GREEN, 1.5f),
-    BuffLevel("TRUNG", "TRUNG", "1.75x • Cân bằng", "1.75x • Balanced", GOLD, 1.75f),
-    BuffLevel("MANH", "MẠNH", "2.0x • Cao nhất", "2.0x • Max", Color.rgb(255, 80, 40), 2.0f)
+    BuffLevel("YEU", "NHẸ FPS", "1.25x • Nhẹ GPU", "1.25x • Light", GREEN, 1.25f),
+    BuffLevel("TRUNG", "CHUẨN ÊM", "1.5x • Cân bằng", "1.5x • Balanced", GOLD, 1.5f),
+    BuffLevel("MANH", "NHẠY CAO", "1.75x • Nét cao", "1.75x • Sharp", Color.rgb(255, 80, 40), 1.75f)
 )
 
 private class Logo(private val kind: Int) : android.graphics.drawable.Drawable() {
@@ -259,6 +259,7 @@ class MainActivity : Activity() {
     private lateinit var swBuff: Switch
     private lateinit var swAim: Switch
     private lateinit var swCross: Switch
+    private lateinit var swCombo: Switch
     private val buffBtns = ArrayList<Button>()
     private lateinit var swDnsCell: Switch
     private lateinit var mainView: LinearLayout
@@ -391,7 +392,7 @@ class MainActivity : Activity() {
         val logo = ImageView(this)
         logo.setImageDrawable(Logo(0))
         brand.addView(logo, LinearLayout.LayoutParams(dp(30), dp(30)))
-        label(brand, " TANHOISTORE VIP v4.0", 16f, GOLD, true)
+        label(brand, " TANHOISTORE VIP v4.1", 16f, GOLD, true)
         left.addView(brand)
         val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tvAdmin = label(adminRow, "Admin: KuroVex", 14f, Color.WHITE, true)
@@ -485,16 +486,25 @@ class MainActivity : Activity() {
             cols.addView(b, params)
         }
 
+        val on = tr("Bật", "On")
+        val comboCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box(RED, CARD)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        label(comboCard, tr("CẢM ỨNG & MƯỢT • ALL-IN-ONE", "TOUCH & SMOOTH • ALL-IN-ONE"), 15f, GOLD, true)
+        label(comboCard, tr("Cảm ứng nhanh • Hiệu ứng mượt", "Fast touch • Smooth animations"), 12f, Color.LTGRAY)
+        swCombo = toggle(comboCard, on) { v -> combo(v) }
+        val comboParams = LinearLayout.LayoutParams(-1, -2)
+        comboParams.setMargins(0, dp(8), 0, dp(8))
+        tab.addView(comboCard, comboParams)
+
         val row = LinearLayout(this)
         tab.addView(row)
-        val on = tr("Bật", "On")
-        val c2 = cell(row, PURPLE, tr("CHẾ ĐỘ CHƠI GAME", "GAME MODE"), tr("Khởi chạy game mượt mà", "Launch games smoothly"), 12f)
-        button(c2, tr("CHƠI NGAY", "PLAY NOW")) { showTab(1) }
-        val c3 = cell(row, BLUE, tr("TỐI ƯU HỆ THỐNG", "OPTIMIZE SYSTEM"), tr("Dọn RAM & giảm giật lag", "Free RAM, less lag"), 12f)
-        swBoost = toggle(c3, on) { v -> optimize(v) }
-        val c4 = cell(row, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"), 12f)
-        swDnsCell = toggle(c4, on) { v -> runExtra(1, v) }
-        swCross = switchCard(tab, tr("🎯  TÂM SÚNG ẢO", "🎯  VIRTUAL CROSSHAIR")) { v -> crossToggle(v) }
+        val c1 = cell(row, PURPLE, tr("TÂM SÚNG ẢO", "VIRTUAL CROSSHAIR"), tr("Chạm 3 ngón 3 lần mở menu", "3-finger triple tap opens menu"), 12f)
+        swCross = toggle(c1, on) { v -> crossToggle(v) }
+        val c2 = cell(row, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"), 12f)
+        swDnsCell = toggle(c2, on) { v -> runExtra(1, v) }
         button(tab, tr("⚙ Mở menu tâm súng", "⚙ Open crosshair menu")) { openCrossMenu() }
 
         button(tab, tr("⚡ KÍCH HOẠT FIX LAG • KẾT NỐI SHIZUKU", "⚡ ACTIVATE FIX LAG • CONNECT SHIZUKU")) { connect() }.also {
@@ -502,7 +512,7 @@ class MainActivity : Activity() {
                 .apply { cornerRadius = dp(16).toFloat() }
             it.setTextColor(Color.BLACK)
         }
-        label(tab, "VIP v4.0 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
+        label(tab, "VIP v4.1 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
     }
 
     private fun buildGames(tab: LinearLayout) {
@@ -568,6 +578,7 @@ class MainActivity : Activity() {
 
         val actions = card(tab, CYAN)
         swGame = toggle(actions, tr("🎮 CHẾ ĐỘ CHƠI GAME", "🎮 GAME MODE")) { on -> gameMode(on) }
+        swBoost = toggle(actions, tr("🧹 TỐI ƯU HỆ THỐNG (dọn RAM)", "🧹 OPTIMIZE SYSTEM (free RAM)")) { on -> optimize(on) }
         swFast = toggle(actions, tr("⚡ Lướt nhanh (hiệu ứng 0.5x)", "⚡ Fast UI (0.5x animations)")) { on ->
             task {
                 plan(3)
@@ -612,7 +623,7 @@ class MainActivity : Activity() {
     private fun buildTerminal(tab: LinearLayout) {
         val terminal = card(tab, GREEN)
         terminal.background = box(GREEN, Color.BLACK)
-        label(terminal, "▌TERMINAL // SHIZUKU SHELL v4.0", 13f, GREEN, true)
+        label(terminal, "▌TERMINAL // SHIZUKU SHELL v4.1", 13f, GREEN, true)
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(GREEN)
@@ -661,7 +672,7 @@ class MainActivity : Activity() {
         val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         label(titleRow, "TANHOISTORE VIP", 24f, GOLD, true)
         val badge = TextView(this).apply {
-            text = "v4.0"
+            text = "v4.1"
             textSize = 11f
             setTextColor(Color.BLACK)
             typeface = Typeface.DEFAULT_BOLD
@@ -697,7 +708,7 @@ class MainActivity : Activity() {
         panel.addView(loginButton(Logo(2), tr("Tiếp tục với Facebook", "Continue with Facebook"), 0xFF1877F2.toInt(), Color.WHITE) { pickAccount("com.facebook.auth.login", 78) }, buttonParams)
         val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: Build.MODEL
         val hwid = TextView(this).apply {
-            text = "HWID: KV2-" + id.take(8).uppercase()
+            text = "HWID: KV4-" + id.take(8).uppercase()
             textSize = 12f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
@@ -726,7 +737,7 @@ class MainActivity : Activity() {
         }
         zalo.addView(zaloText)
         v.addView(zalo, LinearLayout.LayoutParams(-2, dp(40)))
-        val footer = label(v, tr("Bảo mật VIP v4.0", "VIP security v4.0"), 12f, Color.GRAY)
+        val footer = label(v, tr("Bảo mật VIP v4.1", "VIP security v4.1"), 12f, Color.GRAY)
         footer.gravity = Gravity.CENTER
         footer.setPadding(0, dp(14), 0, 0)
         return v
@@ -1108,6 +1119,8 @@ class MainActivity : Activity() {
         exec("wm size reset")
         SCALES.forEach { exec("settings put global $it 1.0") }
         exec("settings put secure multi_press_timeout 300")
+        exec("settings put system pointer_speed 0")
+        prefs().edit().putBoolean("combo", false).apply()
         exec("settings delete global cached_apps_freezer")
         prefs().edit().putString("buffLevel", "NONE").apply()
         exec("settings delete system min_refresh_rate")
@@ -1227,23 +1240,24 @@ class MainActivity : Activity() {
     private fun setBuff(key: String) = task {
         val level = BUFF_LEVELS.firstOrNull { it.key == key }
         if (level == null || currentLevel() == key) {
-            plan(10)
+            plan(12)
             sh("wm size reset")
             sh("wm density reset")
+            sh("settings put system pointer_speed 0")
             sh("settings put secure long_press_timeout 400")
             sh("settings put secure multi_press_timeout 300")
-            sh("settings put system pointer_speed 0")
             SCALES.forEach { sh("settings put global $it 1") }
+            runCatching { sh("settings delete system min_refresh_rate") }
+            runCatching { sh("settings delete system peak_refresh_rate") }
             runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
             runCatching { sh("settings delete global cached_apps_freezer") }
             prefs().edit().putString("buffLevel", "NONE").apply()
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        plan(14)
+        plan(15)
         val phys = physicalDisplay() ?: error("Không đọc được thông số màn hình")
         val target = targetOf(level, phys)
-        // Nhóm 1: Virtual Canvas, đổi kích thước rồi kiểm tra trước khi đổi DPI
         sh("wm size ${target.first}x${target.second}")
         var applied = false
         repeat(6) {
@@ -1260,22 +1274,23 @@ class MainActivity : Activity() {
             return@task
         }
         sh("wm density ${target.third}")
-        // Nhóm 2: cảm ứng
-        runCatching { sh("settings put secure long_press_timeout 100") }
-        runCatching { sh("settings put secure multi_press_timeout 120") }
-        runCatching { sh("settings put system pointer_speed 0") }
+        runCatching { sh("settings put system pointer_speed 1") }
         runCatching {
             // không tắt TalkBack nếu người dùng đang dùng
             if (sh("settings get secure touch_exploration_enabled", true) != "1") sh("settings put secure touch_exploration_enabled 0")
         }
-        // Nhóm 3: hiệu ứng và hiệu suất cố định
+        runCatching { sh("settings put secure long_press_timeout 80") }
+        runCatching { sh("settings put secure multi_press_timeout 100") }
         SCALES.forEach { sh("settings put global $it 0") }
-        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
-            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
-        // Nhóm 4: dọn RAM và biên dịch game
+        if (maxHz > 60) {
+            runCatching { sh("settings put system min_refresh_rate $maxHz.0") }
+            runCatching { sh("settings put system peak_refresh_rate $maxHz.0") }
+        }
         runCatching { sh("am kill-all") }
         runCatching { sh("pm trim-caches 999G") }
         runCatching { sh("settings put global cached_apps_freezer enabled") }
+        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
+            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
         term("$ cmd package compile -m speed (Free Fire)")
         Thread {
             listOf("com.dts.freefireth", "com.dts.freefiremax").forEach {
@@ -1284,6 +1299,49 @@ class MainActivity : Activity() {
         }.start()
         prefs().edit().putString("buffLevel", key).apply()
         toast(tr("Đã bật Buff Màn (${level.label} • ${target.first}x${target.second})", "Buff Screen on (${level.label} • ${target.first}x${target.second})"))
+    }
+
+    private fun combo(on: Boolean) = task {
+        if (!on) {
+            plan(9)
+            sh("settings put system pointer_speed 0")
+            sh("settings put secure long_press_timeout 400")
+            sh("settings put secure multi_press_timeout 300")
+            SCALES.forEach { sh("settings put global $it 1") }
+            runCatching { sh("settings delete system min_refresh_rate") }
+            runCatching { sh("settings delete system peak_refresh_rate") }
+            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
+            runCatching { sh("settings delete global cached_apps_freezer") }
+            prefs().edit().putBoolean("combo", false).apply()
+            toast(tr("Đã tắt (Khôi phục mặc định)", "Off (defaults restored)"))
+            return@task
+        }
+        plan(15)
+        sh("settings put system pointer_speed 2")
+        runCatching {
+            // không tắt TalkBack nếu người dùng đang dùng
+            if (sh("settings get secure touch_exploration_enabled", true) != "1") sh("settings put secure touch_exploration_enabled 0")
+        }
+        sh("settings put secure long_press_timeout 100")
+        sh("settings put secure multi_press_timeout 120")
+        SCALES.forEach { sh("settings put global $it 0.65") }
+        if (maxHz > 60) {
+            runCatching { sh("settings put system min_refresh_rate $maxHz.0") }
+            runCatching { sh("settings put system peak_refresh_rate $maxHz.0") }
+        }
+        runCatching { sh("am kill-all") }
+        runCatching { sh("pm trim-caches 999G") }
+        runCatching { sh("settings put global cached_apps_freezer enabled") }
+        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
+            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
+        term("$ cmd package compile -m speed (Free Fire)")
+        Thread {
+            listOf("com.dts.freefireth", "com.dts.freefiremax").forEach {
+                runCatching { sh("cmd package compile -m speed -f $it", true) }
+            }
+        }.start()
+        prefs().edit().putBoolean("combo", true).apply()
+        toast(tr("Đã kích hoạt: Cảm ứng nhanh • Mượt (hiệu ứng 0.65x)", "Activated: Fast touch • Smooth (0.65x animations)"))
     }
 
     private fun aim(on: Boolean) = task {
@@ -1459,6 +1517,9 @@ class MainActivity : Activity() {
         val quick = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0.5f }
         val boosted = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }
         io.execute {
+            val comboOn = ok && runCatching {
+                sh("settings get secure long_press_timeout", true) == "100" && sh("settings get system pointer_speed", true) == "2"
+            }.getOrDefault(false)
             val aimOn = ok && runCatching {
                 sh("settings get secure long_press_timeout", true) == "200" && sh("settings get system pointer_speed", true) == "7"
             }.getOrDefault(false)
@@ -1473,6 +1534,7 @@ class MainActivity : Activity() {
                     swBoost.isChecked = boosted
                     swFast.isChecked = quick
                     setBuffUi(buffLevel)
+                    swCombo.isChecked = if (ok) comboOn else prefs().getBoolean("combo", false)
                     swCross.isChecked = crossRunning()
                     swAim.isChecked = if (ok) aimOn else getSharedPreferences("fixlag", Context.MODE_PRIVATE).getBoolean("aim", false)
                     swHz?.isChecked = fast
@@ -1493,7 +1555,7 @@ class MainActivity : Activity() {
 
     private fun enable(on: Boolean) {
         buffBtns.forEach { it.isEnabled = on }
-        (listOfNotNull(swGame, swFast, swAim, swDnsCell, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
+        (listOfNotNull(swGame, swFast, swAim, swCombo, swDnsCell, swBoost, swRestore, swHz) + extraSwitches).forEach { it.isEnabled = on }
     }
 
     private fun log(message: String) {
