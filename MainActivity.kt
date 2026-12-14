@@ -74,9 +74,9 @@ private val FIXED_APPS = listOf(
 private class BuffLevel(val key: String, val label: String, val hint: String, val hintEn: String, val color: Int, val scale: Float)
 
 private val BUFF_LEVELS = listOf(
-    BuffLevel("YEU", "NHẸ FPS", "1.25x • Nhẹ GPU", "1.25x • Light", GREEN, 1.25f),
-    BuffLevel("TRUNG", "CHUẨN ÊM", "1.5x • Cân bằng", "1.5x • Balanced", GOLD, 1.5f),
-    BuffLevel("MANH", "NHẠY CAO", "1.75x • Nét cao", "1.75x • Sharp", Color.rgb(255, 80, 40), 1.75f)
+    BuffLevel("YEU", "YẾU", "1.5x • Nhẹ GPU", "1.5x • Light", GREEN, 1.5f),
+    BuffLevel("TRUNG", "TRUNG", "1.75x • Cân bằng", "1.75x • Balanced", GOLD, 1.75f),
+    BuffLevel("MANH", "MẠNH", "2.0x • Cao nhất", "2.0x • Max", Color.rgb(255, 80, 40), 2.0f)
 )
 
 private class Logo(private val kind: Int) : android.graphics.drawable.Drawable() {
@@ -465,7 +465,7 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         label(titles, "BUFF MÀN", 16f, CYAN, true)
-        label(titles, tr("Virtual Canvas • Cảm ứng & hiệu năng", "Virtual Canvas • Touch & performance"), 12f, Color.LTGRAY)
+        label(titles, tr("Virtual Canvas • Chuẩn DPI gốc 360", "Virtual Canvas • Base DPI 360"), 12f, Color.LTGRAY)
         top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         chip(top, tr("Tắt", "Off"), RED, CARD) { setBuff("NONE") }
         buffCard.addView(top)
@@ -1238,24 +1238,15 @@ class MainActivity : Activity() {
     }
 
     private fun setBuff(key: String) = task {
+        plan(2)
         val level = BUFF_LEVELS.firstOrNull { it.key == key }
         if (level == null || currentLevel() == key) {
-            plan(12)
             sh("wm size reset")
             sh("wm density reset")
-            sh("settings put system pointer_speed 0")
-            sh("settings put secure long_press_timeout 400")
-            sh("settings put secure multi_press_timeout 300")
-            SCALES.forEach { sh("settings put global $it 1") }
-            runCatching { sh("settings delete system min_refresh_rate") }
-            runCatching { sh("settings delete system peak_refresh_rate") }
-            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
-            runCatching { sh("settings delete global cached_apps_freezer") }
             prefs().edit().putString("buffLevel", "NONE").apply()
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
-        plan(15)
         val phys = physicalDisplay() ?: error("Không đọc được thông số màn hình")
         val target = targetOf(level, phys)
         sh("wm size ${target.first}x${target.second}")
@@ -1274,29 +1265,6 @@ class MainActivity : Activity() {
             return@task
         }
         sh("wm density ${target.third}")
-        runCatching { sh("settings put system pointer_speed 1") }
-        runCatching {
-            // không tắt TalkBack nếu người dùng đang dùng
-            if (sh("settings get secure touch_exploration_enabled", true) != "1") sh("settings put secure touch_exploration_enabled 0")
-        }
-        runCatching { sh("settings put secure long_press_timeout 80") }
-        runCatching { sh("settings put secure multi_press_timeout 100") }
-        SCALES.forEach { sh("settings put global $it 0") }
-        if (maxHz > 60) {
-            runCatching { sh("settings put system min_refresh_rate $maxHz.0") }
-            runCatching { sh("settings put system peak_refresh_rate $maxHz.0") }
-        }
-        runCatching { sh("am kill-all") }
-        runCatching { sh("pm trim-caches 999G") }
-        runCatching { sh("settings put global cached_apps_freezer enabled") }
-        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
-            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
-        term("$ cmd package compile -m speed (Free Fire)")
-        Thread {
-            listOf("com.dts.freefireth", "com.dts.freefiremax").forEach {
-                runCatching { sh("cmd package compile -m speed -f $it", true) }
-            }
-        }.start()
         prefs().edit().putString("buffLevel", key).apply()
         toast(tr("Đã bật Buff Màn (${level.label} • ${target.first}x${target.second})", "Buff Screen on (${level.label} • ${target.first}x${target.second})"))
     }
