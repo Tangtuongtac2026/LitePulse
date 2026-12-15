@@ -1,6 +1,17 @@
 package com.fixlag.shizuku
 
 import android.accounts.AccountManager
+import android.text.InputType
+import android.widget.EditText
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import org.json.JSONObject
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -54,16 +65,22 @@ import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.concurrent.Executors
 
+// ===== ĐIỀN THÔNG TIN CỦA BẠN Ở ĐÂY =====
+const val LINK4M_API_TOKEN = "DIEN_API_TOKEN_LINK4M_CUA_BAN"
+const val GET_KEY_WEB_URL = "https://tangtuongtac2026.github.io/LitePulse/"
+
 private const val SHIZUKU = "moe.shizuku.privileged.api"
-private val BG = Color.rgb(12, 6, 10)
-private val CARD = Color.rgb(30, 14, 24)
-private val RED = Color.rgb(220, 20, 60)
+private val BG = Color.rgb(11, 7, 11)
+private val CARD = Color.rgb(22, 11, 17)
+private val RED = Color.rgb(255, 42, 85)
 private val GREEN = Color.rgb(50, 200, 100)
 private val ORANGE = Color.rgb(255, 60, 100)
 private val GOLD = Color.rgb(255, 205, 60)
-private val CYAN = Color.rgb(176, 38, 255)
-private val PURPLE = Color.rgb(138, 43, 226)
-private val BLUE = Color.rgb(160, 100, 255)
+private val CYAN = Color.rgb(255, 42, 85)
+private val PURPLE = Color.rgb(255, 90, 130)
+private val BLUE = Color.rgb(255, 140, 160)
+private val HUD = Color.rgb(255, 42, 85)
+private val GAME_PKGS = listOf("com.dts.freefireth", "com.dts.freefiremax")
 private val FIXED_APPS = listOf(
     Triple("TikTok", listOf("com.ss.android.ugc.trill", "com.zhiliaoapp.musically"), false),
     Triple("Free Fire", listOf("com.dts.freefireth"), true),
@@ -165,22 +182,30 @@ private class Logo(private val kind: Int) : android.graphics.drawable.Drawable()
 }
 
 private class GridBg : android.graphics.drawable.Drawable() {
-    private val p = Paint().apply {
-        color = 0x22B026FF
+    private val line = Paint().apply {
+        color = 0x22FF2A55
         strokeWidth = 2f
     }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FF2A55.toInt() }
 
     override fun draw(c: Canvas) {
-        c.drawColor(0xFF0A0509.toInt())
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        c.drawColor(0xFF0B070B.toInt())
         var x = 0f
-        while (x < bounds.width()) {
-            c.drawLine(x, 0f, x, bounds.height().toFloat(), p)
+        var i = 0
+        while (x < w) {
+            c.drawLine(x, 0f, x, h, line)
+            var y = 0f
+            var j = 0
+            while (y < h) {
+                if (i == 0) c.drawLine(0f, y, w, y, line)
+                if ((i * 7 + j * 13) % 11 == 0) c.drawCircle(x, y, 3f, dot)
+                y += 64f
+                j++
+            }
             x += 64f
-        }
-        var y = 0f
-        while (y < bounds.height()) {
-            c.drawLine(0f, y, bounds.width().toFloat(), y, p)
-            y += 64f
+            i++
         }
     }
 
@@ -189,6 +214,49 @@ private class GridBg : android.graphics.drawable.Drawable() {
 
     @Suppress("OVERRIDE_DEPRECATION")
     override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+}
+
+private class CutBg(
+    private val stroke: Int,
+    private val fill: Int,
+    private val cut: Float,
+    private val strokeW: Float,
+    private val gradient: Boolean = false
+) : android.graphics.drawable.Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = android.graphics.Path()
+
+    override fun draw(c: Canvas) {
+        val w = bounds.width().toFloat()
+        val h = bounds.height().toFloat()
+        val half = strokeW / 2
+        path.reset()
+        path.moveTo(cut, half)
+        path.lineTo(w - half, half)
+        path.lineTo(w - half, h - cut)
+        path.lineTo(w - cut, h - half)
+        path.lineTo(half, h - half)
+        path.lineTo(half, cut)
+        path.close()
+        c.save()
+        c.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        p.style = Paint.Style.FILL
+        p.shader = if (gradient) android.graphics.LinearGradient(0f, 0f, w, h, stroke, 0xFF7A1030.toInt(), android.graphics.Shader.TileMode.CLAMP) else null
+        p.color = fill
+        c.drawPath(path, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = strokeW
+        p.color = stroke
+        c.drawPath(path, p)
+        c.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
 private val SCALES = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
 private val GAMES = setOf(
@@ -259,6 +327,14 @@ class MainActivity : Activity() {
     private lateinit var swBuff: Switch
     private lateinit var swAim: Switch
     private lateinit var swCross: Switch
+    private lateinit var hudView: LinearLayout
+    private lateinit var tvPlan: TextView
+    private lateinit var tvLeft: TextView
+    private lateinit var tvMasked: TextView
+    private lateinit var tvShzHud: TextView
+    private val gameCards = ArrayList<LinearLayout>()
+    private val gameIcons = ArrayList<ImageView>()
+    private val net = Executors.newSingleThreadExecutor()
     private lateinit var swCombo: Switch
     private val buffBtns = ArrayList<Button>()
     private lateinit var swDnsCell: Switch
@@ -289,6 +365,7 @@ class MainActivity : Activity() {
     private val ticker = object : Runnable {
         override fun run() {
             measure()
+            updateHud()
             ui.postDelayed(this, 2000)
         }
     }
@@ -321,24 +398,330 @@ class MainActivity : Activity() {
         buildGames(tabs[1])
         buildTools(tabs[2])
         buildTerminal(tabs[3])
-        loginView = buildLogin()
+        loginView = buildKeyScreen()
         frame.addView(loginView, FrameLayout.LayoutParams(-1, -1))
+        hudView = buildHud()
+        frame.addView(hudView, FrameLayout.LayoutParams(-1, -1))
         showTab(0)
-        if (prefs().getString("account", null) == null) showLogin() else showMain()
+        if (keyStatus(this) == null) showLogin() else showHud()
 
         Shizuku.addBinderReceivedListenerSticky(onBinder)
         Shizuku.addBinderDeadListener(onDead)
         Shizuku.addRequestPermissionResultListener(onPerm)
     }
 
+    override fun onBackPressed() {
+        if (mainView.visibility == View.VISIBLE) showHud() else super.onBackPressed()
+    }
+
     private fun showLogin() {
         loginView.visibility = View.VISIBLE
+        hudView.visibility = View.GONE
         mainView.visibility = View.GONE
+    }
+
+    private fun showHud() {
+        loginView.visibility = View.GONE
+        hudView.visibility = View.VISIBLE
+        mainView.visibility = View.GONE
+        updateHud()
     }
 
     private fun showMain() {
         loginView.visibility = View.GONE
+        hudView.visibility = View.GONE
         mainView.visibility = View.VISIBLE
+    }
+
+    private fun cutBg(stroke: Int = HUD, fill: Int = CARD, gradient: Boolean = false) =
+        CutBg(stroke, fill, dp(10).toFloat(), dp(2).toFloat(), gradient)
+
+    private fun hudBtn(text: String, gradient: Boolean, action: () -> Unit) = Button(this).also {
+        it.text = text
+        it.isAllCaps = false
+        it.typeface = Typeface.DEFAULT_BOLD
+        it.setTextColor(Color.WHITE)
+        it.background = cutBg(HUD, if (gradient) HUD else Color.rgb(20, 8, 14), gradient)
+        it.setOnClickListener { action() }
+    }
+
+    private fun addFull(parent: LinearLayout, b: Button): Button {
+        val params = LinearLayout.LayoutParams(-1, dp(48))
+        params.setMargins(0, dp(6), 0, dp(6))
+        parent.addView(b, params)
+        return b
+    }
+
+    private fun versionBadge() = TextView(this).apply {
+        text = "V5.0"
+        textSize = 10f
+        setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD
+        background = GradientDrawable().apply {
+            setColor(HUD)
+            cornerRadius = dp(6).toFloat()
+        }
+        setPadding(dp(6), dp(1), dp(6), dp(1))
+        layoutParams = LinearLayout.LayoutParams(-2, -2).also { it.setMargins(dp(6), 0, 0, 0) }
+    }
+
+    private fun copyText(value: String) {
+        (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .setPrimaryClip(android.content.ClipData.newPlainText("TanHoiStore", value))
+        toast(tr("Đã sao chép", "Copied"))
+    }
+
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { toast(tr("Không mở được trình duyệt", "Cannot open the browser")) }
+    }
+
+    private fun getFreeKey() {
+        val key = freeKey(this)
+        val target = "$GET_KEY_WEB_URL?key=$key"
+        if (LINK4M_API_TOKEN.startsWith("DIEN_")) {
+            toast(tr("Chưa điền LINK4M_API_TOKEN trong MainActivity.kt, mở link trực tiếp", "LINK4M_API_TOKEN is not set, opening the direct link"))
+            openUrl(target)
+            return
+        }
+        net.execute {
+            val result = runCatching {
+                val url = URL("https://link4m.co/api-shorten/v2?api=$LINK4M_API_TOKEN&url=" + URLEncoder.encode(target, "UTF-8"))
+                val conn = url.openConnection() as HttpURLConnection
+                conn.connectTimeout = 10000
+                conn.readTimeout = 10000
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(text)
+                if (json.optString("status") == "error") error(json.optString("message", "Link4M báo lỗi"))
+                json.optString("shortenedUrl").ifEmpty { json.optString("url") }.ifEmpty { error("Link4M không trả về link") }
+            }
+            ui.post {
+                val shortUrl = result.getOrNull()
+                if (shortUrl != null) {
+                    openUrl(shortUrl)
+                } else {
+                    toast(tr("Lỗi Link4M: ", "Link4M error: ") + (result.exceptionOrNull()?.message ?: "") + tr(" • mở link dự phòng", " • opening fallback link"))
+                    openUrl(target)
+                }
+            }
+        }
+    }
+
+    private fun buildKeyScreen(): LinearLayout {
+        val v = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        val logo = ImageView(this)
+        logo.setImageDrawable(Logo(0))
+        v.addView(logo, LinearLayout.LayoutParams(dp(84), dp(84)))
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(titleRow, "TANHOISTORE", 24f, GOLD, true)
+        titleRow.addView(versionBadge())
+        v.addView(titleRow)
+        val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        label(adminRow, "Admin: KuroVex", 14f, Color.WHITE, true)
+        adminRow.addView(adminPill())
+        v.addView(adminRow)
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cutBg(HUD, 0xFF140A10.toInt())
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val panelParams = LinearLayout.LayoutParams(-1, -2)
+        panelParams.setMargins(0, dp(20), 0, dp(14))
+        v.addView(panel, panelParams)
+
+        val input = EditText(this).apply {
+            hint = tr("Nhập Key kích hoạt (VIP hoặc Free)...", "Enter activation key (VIP or Free)...")
+            setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = cutBg(Color.DKGRAY, 0xFF0B070B.toInt())
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        val inputParams = LinearLayout.LayoutParams(-1, dp(48))
+        inputParams.setMargins(0, dp(4), 0, dp(6))
+        panel.addView(input, inputParams)
+        addFull(panel, hudBtn(tr("KÍCH HOẠT KEY", "ACTIVATE KEY"), true) {
+            val err = activateKey(this, input.text.toString())
+            if (err == null) {
+                input.setText("")
+                toast(tr("Kích hoạt thành công", "Activated"))
+                showHud()
+            } else {
+                toast(err)
+            }
+        })
+        addFull(panel, hudBtn(tr("LẤY KEY FREE (VƯỢT LINK4M)", "GET FREE KEY (LINK4M)"), false) { getFreeKey() })
+
+        val idRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(idRow, deviceId(this), 12f, Color.LTGRAY)
+        idRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        chip(idRow, "COPY", HUD, CARD) { copyText(deviceId(this)) }
+        panel.addView(idRow)
+
+        val zaloParams = LinearLayout.LayoutParams(-1, dp(48))
+        v.addView(hudBtn(tr("ZALO ADMIN • HỖ TRỢ 24/7", "ZALO ADMIN • SUPPORT 24/7"), false) { openZalo() }, zaloParams)
+        return v
+    }
+
+    private fun buildHud(): LinearLayout {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, -1))
+
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val logo = ImageView(this)
+        logo.setImageDrawable(Logo(0))
+        head.addView(logo, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(titleRow, "TANHOISTORE", 18f, GOLD, true)
+        titleRow.addView(versionBadge())
+        names.addView(titleRow)
+        val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(adminRow, "Admin: KuroVex", 12f, Color.WHITE, true)
+        adminRow.addView(adminPill())
+        names.addView(adminRow)
+        head.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        tvShzHud = chip(head, "• OFFLINE", GREEN, CARD) { connect() }
+        content.addView(head)
+
+        val keyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cutBg(HUD, CARD)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val row1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        tvPlan = label(row1, "", 14f, HUD, true)
+        row1.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        tvLeft = label(row1, "", 14f, Color.rgb(0, 229, 200), true)
+        keyCard.addView(row1)
+        tvMasked = label(keyCard, "", 13f, Color.LTGRAY)
+        val idRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        label(idRow, deviceId(this), 12f, Color.LTGRAY)
+        idRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        chip(idRow, "COPY", HUD, CARD) { copyText(deviceId(this)) }
+        keyCard.addView(idRow)
+        val keyParams = LinearLayout.LayoutParams(-1, -2)
+        keyParams.setMargins(0, dp(12), 0, dp(8))
+        content.addView(keyCard, keyParams)
+
+        val gamesRow = LinearLayout(this)
+        val gameNames = listOf("FF • FREE FIRE", "MAX • FREE FIRE MAX")
+        GAME_PKGS.forEachIndexed { i, _ ->
+            val card = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+            }
+            val img = ImageView(this)
+            gameIcons.add(img)
+            card.addView(img, LinearLayout.LayoutParams(dp(36), dp(36)))
+            val name = TextView(this).apply {
+                text = gameNames[i]
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), 0, 0, 0)
+            }
+            card.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+            card.setOnClickListener {
+                prefs().edit().putInt("game", i).apply()
+                updateHud()
+            }
+            gameCards.add(card)
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+            gamesRow.addView(card, lp)
+        }
+        content.addView(gamesRow)
+
+        addFull(content, hudBtn("START", true) { startHud() })
+        val bottom = LinearLayout(this)
+        fun half(): LinearLayout.LayoutParams {
+            val params = LinearLayout.LayoutParams(0, dp(48), 1f)
+            params.setMargins(dp(3), dp(6), dp(3), dp(6))
+            return params
+        }
+        bottom.addView(hudBtn(tr("THÔNG BÁO", "NOTICE"), false) { showNotice() }, half())
+        bottom.addView(hudBtn(tr("THOÁT", "LOG OUT"), false) {
+            clearKey(this)
+            showLogin()
+        }, half())
+        content.addView(bottom)
+        addFull(content, hudBtn(tr("CÔNG CỤ NÂNG CAO", "ADVANCED TOOLS"), false) { showMain() })
+        return root
+    }
+
+    private fun hudIcons() {
+        gameIcons.forEachIndexed { i, img ->
+            img.setImageDrawable(
+                runCatching { packageManager.getApplicationIcon(GAME_PKGS[i]) }
+                    .getOrElse { getDrawable(android.R.drawable.sym_def_app_icon) }
+            )
+        }
+    }
+
+    private fun updateHud() {
+        val st = keyStatus(this)
+        if (st == null) {
+            if (hudView.visibility == View.VISIBLE || mainView.visibility == View.VISIBLE) showLogin()
+            return
+        }
+        val (key, plan, expire) = st
+        tvPlan.text = (if (plan == "FREE") "FREE" else "VIP") + " • ACTIVE ($plan)"
+        tvLeft.text = "⏳ " + remaining(expire)
+        tvMasked.text = "Key: " + maskKey(key)
+        val sel = prefs().getInt("game", 0)
+        gameCards.forEachIndexed { i, c -> c.background = cutBg(HUD, if (i == sel) HUD else CARD, i == sel) }
+    }
+
+    private fun showNotice() {
+        AlertDialog.Builder(this)
+            .setTitle(tr("THÔNG BÁO", "NOTICE"))
+            .setMessage("TanHoiStore VIP v5.0\nAdmin: KuroVex\n" + tr("Cần hỗ trợ hãy liên hệ Zalo Admin.", "Contact Zalo Admin for support."))
+            .setPositiveButton("ZALO ADMIN") { _, _ -> openZalo() }
+            .setNegativeButton(tr("Đóng", "Close"), null)
+            .show()
+    }
+
+    private fun ensureOverlay(then: () -> Unit) {
+        if (Settings.canDrawOverlays(this)) {
+            then()
+        } else if (granted()) {
+            task {
+                sh("appops set $packageName SYSTEM_ALERT_WINDOW allow")
+                runCatching { sh("pm grant $packageName android.permission.POST_NOTIFICATIONS") }
+                ui.post { if (Settings.canDrawOverlays(this)) then() else openOverlaySettings() }
+            }
+        } else {
+            openOverlaySettings()
+        }
+    }
+
+    private fun startHud() {
+        val pkg = GAME_PKGS[prefs().getInt("game", 0)]
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) {
+            toast(tr("Chưa cài đặt game này", "This game is not installed"))
+            return
+        }
+        ensureOverlay {
+            startCross(CrosshairService.ACTION_PANEL)
+            startActivity(launch)
+        }
     }
 
     private fun showTab(index: Int) {
@@ -392,7 +775,7 @@ class MainActivity : Activity() {
         val logo = ImageView(this)
         logo.setImageDrawable(Logo(0))
         brand.addView(logo, LinearLayout.LayoutParams(dp(30), dp(30)))
-        label(brand, " TANHOISTORE VIP v4.2", 16f, GOLD, true)
+        label(brand, " TANHOISTORE VIP v5.0", 16f, GOLD, true)
         left.addView(brand)
         val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tvAdmin = label(adminRow, "Admin: KuroVex", 14f, Color.WHITE, true)
@@ -407,6 +790,7 @@ class MainActivity : Activity() {
             it.setCompoundDrawables(zaloIcon, null, null, null)
             it.compoundDrawablePadding = dp(6)
         }
+        chip(right, "◀ HUD", HUD, CARD) { showHud() }
         header.addView(right)
         mainView.addView(header)
     }
@@ -505,14 +889,14 @@ class MainActivity : Activity() {
         swCross = toggle(c1, on) { v -> crossToggle(v) }
         val c2 = cell(row, ORANGE, tr("GIẢM PING / DNS", "LOWER PING / DNS"), tr("Ổn định mạng khi chơi", "Steadier network"), 12f)
         swDnsCell = toggle(c2, on) { v -> runExtra(1, v) }
-        button(tab, tr("⚙ Mở menu tâm súng", "⚙ Open crosshair menu")) { openCrossMenu() }
+        button(tab, tr("⚙ Mở bảng điều khiển nổi", "⚙ Open floating panel")) { openCrossMenu() }
 
         button(tab, tr("⚡ KÍCH HOẠT FIX LAG • KẾT NỐI SHIZUKU", "⚡ ACTIVATE FIX LAG • CONNECT SHIZUKU")) { connect() }.also {
             it.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(GOLD, CYAN))
                 .apply { cornerRadius = dp(16).toFloat() }
             it.setTextColor(Color.BLACK)
         }
-        label(tab, "VIP v4.2 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
+        label(tab, "VIP v5.0 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
     }
 
     private fun buildGames(tab: LinearLayout) {
@@ -615,7 +999,7 @@ class MainActivity : Activity() {
             recreate()
         }
         button(tab, tr("Đăng xuất tài khoản", "Sign out")) {
-            prefs().edit().remove("account").apply()
+            clearKey(this)
             showLogin()
         }
     }
@@ -623,7 +1007,7 @@ class MainActivity : Activity() {
     private fun buildTerminal(tab: LinearLayout) {
         val terminal = card(tab, GREEN)
         terminal.background = box(GREEN, Color.BLACK)
-        label(terminal, "▌TERMINAL // SHIZUKU SHELL v4.2", 13f, GREEN, true)
+        label(terminal, "▌TERMINAL // SHIZUKU SHELL v5.0", 13f, GREEN, true)
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(GREEN)
@@ -635,130 +1019,11 @@ class MainActivity : Activity() {
         tvLog.typeface = Typeface.MONOSPACE
     }
 
-    private fun loginButton(icon: Logo, text: String, fill: Int, textColor: Int, action: () -> Unit) = Button(this).also {
-        icon.setBounds(0, 0, dp(24), dp(24))
-        it.text = text
-        it.isAllCaps = false
-        it.typeface = Typeface.DEFAULT_BOLD
-        it.setTextColor(textColor)
-        it.setCompoundDrawables(icon, null, null, null)
-        it.compoundDrawablePadding = dp(10)
-        it.background = GradientDrawable().apply {
-            setColor(fill)
-            cornerRadius = dp(12).toFloat()
-        }
-        it.setOnClickListener { action() }
-    }
-
-    private fun pickAccount(type: String, code: Int) {
-        runCatching {
-            startActivityForResult(AccountManager.newChooseAccountIntent(null, null, arrayOf(type), null, null, null, null), code)
-        }.onFailure {
-            prefs().edit().putString("account", "guest").apply()
-            toast(tr("Máy không mở được trình chọn tài khoản, đã vào chế độ không tài khoản.", "Account chooser unavailable, continuing without an account."))
-            showMain()
-        }
-    }
-
-    private fun buildLogin(): LinearLayout {
-        val v = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(24), dp(24), dp(24))
-        }
-        val logo = ImageView(this)
-        logo.setImageDrawable(Logo(0))
-        v.addView(logo, LinearLayout.LayoutParams(dp(84), dp(84)))
-        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        label(titleRow, "TANHOISTORE VIP", 24f, GOLD, true)
-        val badge = TextView(this).apply {
-            text = "v4.2"
-            textSize = 11f
-            setTextColor(Color.BLACK)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(CYAN)
-                cornerRadius = dp(8).toFloat()
-            }
-            setPadding(dp(8), dp(2), dp(8), dp(2))
-        }
-        val badgeParams = LinearLayout.LayoutParams(-2, -2)
-        badgeParams.setMargins(dp(8), 0, 0, 0)
-        titleRow.addView(badge, badgeParams)
-        v.addView(titleRow)
-        val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        label(adminRow, "Admin: KuroVex", 14f, Color.WHITE, true)
-        adminRow.addView(adminPill())
-        v.addView(adminRow)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(0xFF141A24.toInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(2), CYAN)
-            }
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        val panelParams = LinearLayout.LayoutParams(-1, -2)
-        panelParams.setMargins(0, dp(20), 0, dp(14))
-        v.addView(panel, panelParams)
-        val buttonParams = LinearLayout.LayoutParams(-1, dp(48))
-        buttonParams.setMargins(0, 0, 0, dp(10))
-        panel.addView(loginButton(Logo(1), tr("Tiếp tục với Google", "Continue with Google"), Color.WHITE, Color.BLACK) { pickAccount("com.google", 77) }, buttonParams)
-        panel.addView(loginButton(Logo(2), tr("Tiếp tục với Facebook", "Continue with Facebook"), 0xFF1877F2.toInt(), Color.WHITE) { pickAccount("com.facebook.auth.login", 78) }, buttonParams)
-        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: Build.MODEL
-        val hwid = TextView(this).apply {
-            text = "HWID: KV4-" + id.take(8).uppercase()
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            background = box(Color.DKGRAY, 0xFF0F131C.toInt())
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-        }
-        panel.addView(hwid, LinearLayout.LayoutParams(-1, -2))
-        val zalo = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(0xFF0F131C.toInt())
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.rgb(0, 104, 255))
-            }
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener { openZalo() }
-        }
-        val zaloImage = ImageView(this)
-        zaloImage.setImageDrawable(Logo(3))
-        zalo.addView(zaloImage, LinearLayout.LayoutParams(dp(24), dp(24)))
-        val zaloText = TextView(this).apply {
-            text = "  " + tr("Liên hệ Zalo Admin • Hỗ trợ 24/7", "Contact Zalo Admin • Support 24/7")
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        zalo.addView(zaloText)
-        v.addView(zalo, LinearLayout.LayoutParams(-2, dp(40)))
-        val footer = label(v, tr("Bảo mật VIP v4.2", "VIP security v4.2"), 12f, Color.GRAY)
-        footer.gravity = Gravity.CENTER
-        footer.setPadding(0, dp(14), 0, 0)
-        return v
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 77 || requestCode == 78) {
-            val name = if (resultCode == RESULT_OK) data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME) else null
-            if (name != null) {
-                prefs().edit().putString("account", name).apply()
-                showMain()
-            } else if (requestCode == 78) {
-                toast(tr("Không tìm thấy tài khoản Facebook trên máy.", "No Facebook account found on this device."))
-            }
-        }
-    }
-
     @Suppress("DEPRECATION")
-    private fun crossRunning() = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+    private fun serviceRunning() = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
         .getRunningServices(100).any { it.service.className == CrosshairService::class.java.name }
+
+    private fun crossRunning() = cPrefs(this).getBoolean("c_on", false) && serviceRunning()
 
     private fun startCross(action: String? = null) {
         val i = Intent(this, CrosshairService::class.java)
@@ -773,29 +1038,18 @@ class MainActivity : Activity() {
     }
 
     private fun crossToggle(on: Boolean) {
+        cPrefs(this).edit().putBoolean("c_on", on).apply()
         if (!on) {
-            startService(Intent(this, CrosshairService::class.java).setAction(CrosshairService.ACTION_STOP))
+            if (serviceRunning()) {
+                startService(Intent(this, CrosshairService::class.java).setAction(CrosshairService.ACTION_CROSS_OFF))
+            }
             return
         }
-        if (Settings.canDrawOverlays(this)) {
-            startCross()
-        } else if (granted()) {
-            task {
-                sh("appops set $packageName SYSTEM_ALERT_WINDOW allow")
-                runCatching { sh("pm grant $packageName android.permission.POST_NOTIFICATIONS") }
-                ui.post { if (Settings.canDrawOverlays(this)) startCross() else openOverlaySettings() }
-            }
-        } else {
-            openOverlaySettings()
-        }
+        ensureOverlay { startCross() }
     }
 
     private fun openCrossMenu() {
-        if (!Settings.canDrawOverlays(this)) {
-            crossToggle(true)
-            return
-        }
-        startCross(CrosshairService.ACTION_MENU)
+        ensureOverlay { startCross(CrosshairService.ACTION_PANEL) }
     }
 
     private fun runExtra(i: Int, on: Boolean) = task {
@@ -827,6 +1081,8 @@ class MainActivity : Activity() {
         led.run()
         renderGames()
         renderApps()
+        hudIcons()
+        updateHud()
         refresh()
         endGame()
     }
@@ -843,6 +1099,7 @@ class MainActivity : Activity() {
         Shizuku.removeRequestPermissionResultListener(onPerm)
         io.shutdown()
         urgentIo.shutdown()
+        net.shutdown()
         super.onDestroy()
     }
 
@@ -1516,6 +1773,8 @@ class MainActivity : Activity() {
         mark(rowApp, installed, tr("Ứng dụng Shizuku", "Shizuku app"), tr("ĐÃ CÀI", "INSTALLED"), tr("CHƯA CÀI", "MISSING"))
         tvShz.text = if (ok) "● Shizuku: Connected" else "● " + tr("Chưa chạy", "Not running")
         tvShz.setTextColor(if (ok) GREEN else RED)
+        tvShzHud.text = if (ok) "• ONLINE" else "• OFFLINE"
+        tvShzHud.setTextColor(if (ok) GREEN else RED)
         mark(rowPerm, ok, tr("Quyền Shell ADB", "ADB shell permission"), tr("ĐÃ CẤP", "GRANTED"), tr("CHƯA CẤP", "NOT GRANTED"))
         if (busy) return
         val quick = SCALES.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0.5f }
@@ -1786,6 +2045,8 @@ class CrosshairService : Service() {
     companion object {
         const val ACTION_MENU = "com.fixlag.shizuku.MENU"
         const val ACTION_STOP = "com.fixlag.shizuku.STOP"
+        const val ACTION_PANEL = "com.fixlag.shizuku.PANEL"
+        const val ACTION_CROSS_OFF = "com.fixlag.shizuku.CROSS_OFF"
     }
 
     private lateinit var wm: WindowManager
@@ -1794,6 +2055,7 @@ class CrosshairService : Service() {
     private var crossParams: WindowManager.LayoutParams? = null
     private var menu: View? = null
     private var handle: View? = null
+    private var panel: View? = null
     @Volatile private var stopping = false
     private var reader: Process? = null
     @Volatile private var fingers = 0
@@ -1812,19 +2074,29 @@ class CrosshairService : Service() {
             return START_NOT_STICKY
         }
         runCatching { goForeground() }
-        if (cross == null && !showCross()) {
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (cPrefs(this).getBoolean("handle", true)) showHandle()
+        val p = cPrefs(this)
+        if (intent?.action == ACTION_CROSS_OFF) {
+            p.edit().putBoolean("c_on", false).apply()
+            removeCross()
+        }
+        if (p.getBoolean("c_on", false) && cross == null && !showCross()) {
+            p.edit().putBoolean("c_on", false).apply()
+            say("Không bật được tâm súng ảo")
+        }
+        if (p.getBoolean("handle", true)) showHandle()
         if (reader == null) watchTouches()
-        if (intent?.action == ACTION_MENU) showMenu()
+        if (intent?.action == ACTION_MENU || intent?.action == ACTION_PANEL) showPanel()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         stopping = true
         hideHandle()
+        hidePanel()
         hideMenu()
         cross?.let { runCatching { wm.removeView(it) } }
         cross = null
@@ -1848,7 +2120,7 @@ class CrosshairService : Service() {
             .setContentTitle("Tâm súng ảo đang bật")
             .setContentText("Chạm 3 ngón 3 lần hoặc bấm nút ⚙ để mở menu")
             .addAction(android.R.drawable.ic_menu_edit, "Mở menu", open)
-            .addAction(android.R.drawable.ic_delete, "Tắt tâm", stop)
+            .addAction(android.R.drawable.ic_delete, "Dừng", stop)
         val notification = builder.build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -1882,6 +2154,246 @@ class CrosshairService : Service() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private fun removeCross() {
+        cross?.let { runCatching { wm.removeView(it) } }
+        cross = null
+        crossParams = null
+    }
+
+    private fun setCross(on: Boolean) {
+        cPrefs(this).edit().putBoolean("c_on", on).apply()
+        if (on) {
+            if (cross == null && !showCross()) {
+                cPrefs(this).edit().putBoolean("c_on", false).apply()
+                say("Không bật được tâm súng ảo")
+            }
+        } else {
+            removeCross()
+        }
+    }
+
+    private fun cutBg(stroke: Int, fill: Int) = CutBg(stroke, fill, dp(8).toFloat(), dp(2).toFloat(), false)
+
+    @Suppress("DEPRECATION")
+    private fun maxHz() = runCatching { (wm.defaultDisplay.supportedModes.maxOf { it.refreshRate } + 0.5f).toInt() }.getOrDefault(60)
+
+    private fun runFx(work: () -> String?) {
+        if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            say("Chưa có quyền Shizuku")
+            return
+        }
+        Fx.io.execute {
+            val message = try {
+                work()
+            } catch (e: Exception) {
+                "Lỗi: " + (e.message ?: "").take(80)
+            }
+            if (message != null) say(message)
+        }
+    }
+
+    private fun sysInfo(): String {
+        val mi = ActivityManager.MemoryInfo()
+        (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+        val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val t = bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
+        val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val temp = if (t == Int.MIN_VALUE) "?" else "${t / 10f}°C"
+        return "RAM trống: ${mi.availMem / 1048576} / ${mi.totalMem / 1048576} MB\nPin: $level% • $temp\nChip: ${Build.HARDWARE}"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun showPanel() {
+        if (panel != null) return
+        hideMenu()
+        val dm = DisplayMetrics()
+        wm.defaultDisplay.getRealMetrics(dm)
+        val view = buildPanel()
+        val params = overlayParams(
+            minOf((dm.widthPixels * 0.94f).toInt(), dp(560)),
+            minOf((dm.heightPixels * 0.9f).toInt(), dp(430)),
+            true
+        )
+        params.gravity = Gravity.CENTER
+        try {
+            wm.addView(view, params)
+            panel = view
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun hidePanel() {
+        panel?.let { runCatching { wm.removeView(it) } }
+        panel = null
+    }
+
+    private fun buildPanel(): View {
+        val p = cPrefs(this)
+        val f = getSharedPreferences("fixlag", Context.MODE_PRIVATE)
+        val hud = 0xFFFF2A55.toInt()
+        val dim = 0xFF4A2A36.toInt()
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val scroll = ScrollView(this).apply {
+            background = cutBg(hud, 0xEE12090E.toInt())
+            addView(col)
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(text("⌖ BẢNG ĐIỀU KHIỂN", 16f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(menuButton("HIDE / THU NHỎ") { hidePanel() })
+        col.addView(head)
+
+        val names = listOf("BUFF MÀN", "CẢM ỨNG", "TÂM ẢO")
+        val tabRow = LinearLayout(this)
+        val pages = ArrayList<LinearLayout>()
+        val tabButtons = ArrayList<Button>()
+        fun select(i: Int) {
+            pages.forEachIndexed { k, pg -> pg.visibility = if (k == i) View.VISIBLE else View.GONE }
+            tabButtons.forEachIndexed { k, b ->
+                b.background = cutBg(if (k == i) hud else dim, if (k == i) 0x55FF2A55 else 0xFF1A0D13.toInt())
+                b.setTextColor(if (k == i) Color.WHITE else Color.LTGRAY)
+            }
+        }
+        names.forEachIndexed { i, name ->
+            val b = menuButton(name) { select(i) }
+            tabButtons.add(b)
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
+            lp.setMargins(dp(2), dp(6), dp(2), dp(6))
+            tabRow.addView(b, lp)
+            val page = LinearLayout(this)
+            page.orientation = LinearLayout.VERTICAL
+            pages.add(page)
+        }
+        col.addView(tabRow)
+        pages.forEach { col.addView(it) }
+
+        // ----- Tab BUFF MÀN -----
+        val buff = pages[0]
+        var syncing = false
+        val master = Switch(this)
+        master.text = "BUFF MÀN"
+        master.setTextColor(Color.WHITE)
+        master.isChecked = (f.getString("buffLevel", "NONE") ?: "NONE") != "NONE"
+        buff.addView(master)
+        val levelRow = LinearLayout(this)
+        val levelButtons = ArrayList<Button>()
+        fun markLevels() {
+            val cur = f.getString("buffLevel", "NONE")
+            levelButtons.forEachIndexed { i, b ->
+                val lv = BUFF_LEVELS[i]
+                val active = lv.key == cur
+                b.background = cutBg(if (active) lv.color else dim, if (active) 0x44FFFFFF else 0xFF1A0D13.toInt())
+                b.setTextColor(if (active) Color.WHITE else Color.LTGRAY)
+            }
+        }
+        fun applyLevel(key: String) {
+            f.edit().putString("buffSel", key).apply()
+            runFx {
+                val message = Fx.buff(key)
+                val applied = message.startsWith("Đã")
+                f.edit().putString("buffLevel", if (applied) key else "NONE").apply()
+                handler.post {
+                    syncing = true
+                    master.isChecked = applied
+                    syncing = false
+                    markLevels()
+                }
+                message
+            }
+        }
+        BUFF_LEVELS.forEach { lv ->
+            val b = menuButton(lv.label + "\n" + lv.hint) { applyLevel(lv.key) }
+            levelButtons.add(b)
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
+            lp.setMargins(dp(2), dp(6), dp(2), dp(6))
+            levelRow.addView(b, lp)
+        }
+        buff.addView(levelRow)
+        markLevels()
+        master.setOnCheckedChangeListener { _, on ->
+            if (!syncing) {
+                if (on) {
+                    applyLevel(f.getString("buffSel", "TRUNG") ?: "TRUNG")
+                } else {
+                    runFx {
+                        Fx.canvasOff()
+                        f.edit().putString("buffLevel", "NONE").apply()
+                        handler.post { markLevels() }
+                        "Đã tắt Buff Màn (Khôi phục mặc định)"
+                    }
+                }
+            }
+        }
+        val lock = Switch(this)
+        lock.text = "KHÓA 90HZ & TẮT HIỆU ỨNG"
+        lock.setTextColor(Color.WHITE)
+        lock.isChecked = f.getBoolean("lock90", false)
+        lock.setOnCheckedChangeListener { _, on ->
+            f.edit().putBoolean("lock90", on).apply()
+            runFx {
+                Fx.lock90(on, maxHz())
+                if (on) "Đã khóa ${maxHz()}Hz & tắt hiệu ứng" else "Đã khôi phục hiệu ứng"
+            }
+        }
+        buff.addView(lock)
+
+        // ----- Tab CẢM ỨNG -----
+        val touch = pages[1]
+        val combo = Switch(this)
+        combo.text = "CẢM ỨNG & MƯỢT • ALL-IN-ONE"
+        combo.setTextColor(Color.WHITE)
+        combo.isChecked = f.getBoolean("combo", false)
+        combo.setOnCheckedChangeListener { _, on ->
+            f.edit().putBoolean("combo", on).apply()
+            runFx {
+                Fx.combo(on)
+                if (on) "Đã bật Cảm ứng & Mượt" else "Đã tắt (Khôi phục mặc định)"
+            }
+        }
+        touch.addView(combo)
+        val dnsSwitch = Switch(this)
+        dnsSwitch.text = "GIẢM PING / DNS 1.1.1.1"
+        dnsSwitch.setTextColor(Color.WHITE)
+        dnsSwitch.isChecked = f.getBoolean("dns", false)
+        dnsSwitch.setOnCheckedChangeListener { _, on ->
+            f.edit().putBoolean("dns", on).apply()
+            runFx {
+                Fx.dns(on)
+                if (on) "Đã bật DNS Cloudflare" else "Đã tắt DNS (về Tự động)"
+            }
+        }
+        touch.addView(dnsSwitch)
+        touch.addView(text(sysInfo(), 12f, Color.LTGRAY, false))
+
+        // ----- Tab TÂM ẢO -----
+        val aim = pages[2]
+        val crossSwitch = Switch(this)
+        crossSwitch.text = "TÂM SÚNG ẢO"
+        crossSwitch.setTextColor(Color.WHITE)
+        crossSwitch.isChecked = p.getBoolean("c_on", false) && cross != null
+        crossSwitch.setOnCheckedChangeListener { _, on -> setCross(on) }
+        aim.addView(crossSwitch)
+        aim.addView(menuButton("MỞ BẢNG CHỈNH TÂM") {
+            hidePanel()
+            showMenu()
+        })
+        aim.addView(text("Chạm 3 ngón 3 lần để mở bảng điều khiển này", 11f, Color.LTGRAY, false))
+
+        col.addView(menuButton("TẮT HẾT") {
+            runFx {
+                Fx.resetAll()
+                f.edit().putString("buffLevel", "NONE").putBoolean("combo", false)
+                    .putBoolean("lock90", false).putBoolean("dns", false).apply()
+                handler.post { hidePanel() }
+                "Đã tắt hết, khôi phục mặc định"
+            }
+        })
+        select(0)
+        return scroll
     }
 
     private fun say(message: String) {
@@ -1926,7 +2438,7 @@ class CrosshairService : Service() {
                         downs.removeAll { now - it > 1200 }
                         if (tripleTap(downs)) {
                             downs.clear()
-                            handler.post { if (menu == null) showMenu() }
+                            handler.post { if (panel == null) showPanel() }
                         }
                     }
                 }
@@ -1945,11 +2457,11 @@ class CrosshairService : Service() {
         v.gravity = Gravity.CENTER
         v.setTextColor(Color.WHITE)
         v.background = GradientDrawable().apply {
-            setColor(0x99B026FF.toInt())
+            setColor(0x99FF2A55.toInt())
             cornerRadius = dp(17).toFloat()
         }
         v.alpha = 0.55f
-        v.setOnClickListener { showMenu() }
+        v.setOnClickListener { showPanel() }
         val params = overlayParams(dp(34), dp(34), true)
         params.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         try {
@@ -1994,9 +2506,9 @@ class CrosshairService : Service() {
     }
 
     private fun tileBg(active: Boolean) = GradientDrawable().apply {
-        setColor(if (active) 0x55B026FF else 0xFF22112E.toInt())
+        setColor(if (active) 0x55FF2A55 else 0xFF2A1019.toInt())
         cornerRadius = dp(10).toFloat()
-        setStroke(dp(if (active) 2 else 1), if (active) 0xFFB026FF.toInt() else 0xFF4A2A66.toInt())
+        setStroke(dp(if (active) 2 else 1), if (active) 0xFFFF2A55.toInt() else 0xFF662A3A.toInt())
     }
 
     private fun menuButton(label: String, action: () -> Unit) = Button(this).also {
@@ -2043,15 +2555,15 @@ class CrosshairService : Service() {
 
     private fun buildMenu(wide: Boolean): View {
         val p = cPrefs(this)
-        val accent = 0xFFB026FF.toInt()
-        val title = 0xFFD9A8FF.toInt()
+        val accent = 0xFFFF2A55.toInt()
+        val title = 0xFFFFB3C6.toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         val scroll = ScrollView(this).apply {
             background = GradientDrawable().apply {
-                setColor(0xEE140A1C.toInt())
+                setColor(0xEE14090D.toInt())
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(2), accent)
             }
@@ -2059,7 +2571,7 @@ class CrosshairService : Service() {
         }
         val preview = CrosshairView(this)
         preview.load(p)
-        preview.setBackgroundColor(0xFF0B0510.toInt())
+        preview.setBackgroundColor(0xFF0B070B.toInt())
         fun update() {
             cross?.load(p)
             preview.load(p)
@@ -2212,5 +2724,196 @@ class CrosshairService : Service() {
         val close = menuButton("HIDE • Đóng menu (chạm 3 ngón 3 lần để mở lại)") { hideMenu() }
         root.addView(close)
         return scroll
+    }
+}
+
+
+private const val ADMIN_KEY = "TanToi-ADMIN01-VIP9999"
+private const val DAY_MS = 86400000L
+private val KEY_PLANS = listOf(
+    Triple(Regex("^TanToi-07D1(00[1-9]|0[1-9][0-9]|1[0-1][0-9]|12[0-5])-[A-Z0-9]{7}$"), "7 NGÀY", 7),
+    Triple(Regex("^TanToi-01M2(00[1-9]|0[1-9][0-9]|1[0-1][0-9]|12[0-5])-[A-Z0-9]{7}$"), "1 THÁNG", 30),
+    Triple(Regex("^TanToi-03M3(00[1-9]|0[1-9][0-9]|1[0-1][0-9]|12[0-5])-[A-Z0-9]{7}$"), "3 THÁNG", 90),
+    Triple(Regex("^TanToi-01Y4(00[1-9]|0[1-9][0-9]|1[0-1][0-9]|12[0-5])-[A-Z0-9]{7}$"), "1 NĂM", 365)
+)
+
+private fun sha256(s: String): String =
+    MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+private fun androidId(c: Context): String =
+    Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID) ?: Build.MODEL
+
+private fun deviceId(c: Context) = "ID-KV5-" + androidId(c).take(8).uppercase()
+
+private fun todayStr(): String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+private fun freeKey(c: Context): String =
+    "FREE-" + sha256(androidId(c) + todayStr() + "TANTOI_SECRET").take(6).uppercase()
+
+private fun endOfToday(): Long {
+    val cal = Calendar.getInstance()
+    cal.set(Calendar.HOUR_OF_DAY, 23)
+    cal.set(Calendar.MINUTE, 59)
+    cal.set(Calendar.SECOND, 59)
+    cal.set(Calendar.MILLISECOND, 999)
+    return cal.timeInMillis
+}
+
+private fun activateKey(c: Context, raw: String): String? {
+    val key = raw.trim()
+    val prefs = c.getSharedPreferences("fixlag", Context.MODE_PRIVATE)
+    var plan: String? = null
+    var expire = 0L
+    if (key == ADMIN_KEY) {
+        plan = "ADMIN"
+        expire = Long.MAX_VALUE
+    } else if (key == freeKey(c)) {
+        plan = "FREE"
+        expire = endOfToday()
+    } else {
+        for ((rx, name, days) in KEY_PLANS) {
+            if (rx.matches(key)) {
+                val stored = prefs.getLong("used_$key", 0L)
+                val first = if (stored == 0L) System.currentTimeMillis() else stored
+                if (first + days * DAY_MS < System.currentTimeMillis()) return "Key đã hết hạn"
+                prefs.edit().putLong("used_$key", first).apply()
+                plan = name
+                expire = first + days * DAY_MS
+                break
+            }
+        }
+    }
+    if (plan == null) return "Key không hợp lệ"
+    prefs.edit().putString("saved_key", key).putString("plan_type", plan).putLong("expire_timestamp", expire).apply()
+    return null
+}
+
+private fun clearKey(c: Context) {
+    c.getSharedPreferences("fixlag", Context.MODE_PRIVATE).edit()
+        .remove("saved_key").remove("plan_type").remove("expire_timestamp").apply()
+}
+
+private fun keyStatus(c: Context): Triple<String, String, Long>? {
+    val prefs = c.getSharedPreferences("fixlag", Context.MODE_PRIVATE)
+    val key = prefs.getString("saved_key", null) ?: return null
+    val plan = prefs.getString("plan_type", null) ?: return null
+    val expire = prefs.getLong("expire_timestamp", 0L)
+    if (expire < System.currentTimeMillis()) {
+        clearKey(c)
+        return null
+    }
+    return Triple(key, plan, expire)
+}
+
+private fun remaining(expire: Long): String {
+    if (expire == Long.MAX_VALUE) return "VĨNH VIỄN"
+    val ms = (expire - System.currentTimeMillis()).coerceAtLeast(0L)
+    return "${ms / DAY_MS}d ${ms % DAY_MS / 3600000}h ${ms % 3600000 / 60000}m"
+}
+
+private fun maskKey(k: String) = k.substringBefore('-') + "-••••" + k.takeLast(3)
+
+private object Fx {
+    val io = Executors.newSingleThreadExecutor()
+
+    fun sh(cmd: String): String {
+        val p = shizukuProcess(cmd)
+        val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
+        val code = p.waitFor()
+        p.destroy()
+        if (code != 0) throw IllegalStateException("$cmd (mã $code): ${out.take(120)}")
+        return out
+    }
+
+    fun ok(cmd: String): Boolean = runCatching { sh(cmd) }.isSuccess
+
+    fun display(physical: Boolean): Triple<Int, Int, Int>? {
+        val size = runCatching { sh("wm size") }.getOrNull() ?: return null
+        val density = runCatching { sh("wm density") }.getOrNull() ?: return null
+        val s = (if (physical) null else Regex("Override size:\\s*(\\d+)x(\\d+)").find(size))
+            ?: Regex("Physical size:\\s*(\\d+)x(\\d+)").find(size) ?: return null
+        val d = (if (physical) null else Regex("Override density:\\s*(\\d+)").find(density))
+            ?: Regex("Physical density:\\s*(\\d+)").find(density) ?: return null
+        return Triple(s.groupValues[1].toInt(), s.groupValues[2].toInt(), d.groupValues[1].toInt())
+    }
+
+    fun buff(key: String): String {
+        val level = BUFF_LEVELS.firstOrNull { it.key == key } ?: return "?"
+        val phys = display(true) ?: return "Không đọc được thông số màn hình"
+        val w = (phys.first * level.scale).toInt() / 2 * 2
+        val h = (phys.second * level.scale).toInt() / 2 * 2
+        val dpi = (phys.third * level.scale).toInt()
+        sh("wm size ${w}x$h")
+        var applied = false
+        repeat(6) {
+            if (!applied) {
+                Thread.sleep(300)
+                val now = display(false)
+                applied = now != null && now.first == w && now.second == h
+            }
+        }
+        if (!applied) {
+            ok("wm size reset")
+            return "Thiết bị không hỗ trợ độ phân giải này"
+        }
+        sh("wm density $dpi")
+        return "Đã bật Buff Màn (${level.label} • ${w}x$h)"
+    }
+
+    fun canvasOff() {
+        ok("wm size reset")
+        ok("wm density reset")
+    }
+
+    fun lock90(on: Boolean, maxHz: Int) {
+        if (on) {
+            SCALES.forEach { ok("settings put global $it 0") }
+            if (maxHz > 60) {
+                ok("settings put system min_refresh_rate $maxHz.0")
+                ok("settings put system peak_refresh_rate $maxHz.0")
+            }
+        } else {
+            SCALES.forEach { ok("settings put global $it 1") }
+            ok("settings delete system min_refresh_rate")
+            ok("settings delete system peak_refresh_rate")
+        }
+    }
+
+    fun combo(on: Boolean) {
+        if (on) {
+            ok("settings put system pointer_speed 1")
+            if (runCatching { sh("settings get secure touch_exploration_enabled") }.getOrDefault("") != "1") {
+                ok("settings put secure touch_exploration_enabled 0")
+            }
+            ok("settings put secure long_press_timeout 85")
+            ok("settings put secure multi_press_timeout 100")
+            ok("am kill-all")
+            ok("pm trim-caches 999G")
+            ok("settings put global cached_apps_freezer enabled")
+            ok("cmd power set-fixed-performance-mode-enabled true")
+            Thread {
+                listOf("com.dts.freefireth", "com.dts.freefiremax").forEach { ok("cmd package compile -m speed -f $it") }
+            }.start()
+        } else {
+            ok("settings put system pointer_speed 0")
+            ok("settings put secure long_press_timeout 400")
+            ok("settings put secure multi_press_timeout 300")
+            ok("cmd power set-fixed-performance-mode-enabled false")
+            ok("settings delete global cached_apps_freezer")
+        }
+    }
+
+    fun dns(on: Boolean) {
+        ok(
+            if (on) "settings put global private_dns_specifier one.one.one.one && settings put global private_dns_mode hostname"
+            else "settings put global private_dns_mode opportunistic"
+        )
+    }
+
+    fun resetAll() {
+        canvasOff()
+        combo(false)
+        lock90(false, 0)
+        dns(false)
     }
 }
