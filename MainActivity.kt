@@ -392,7 +392,7 @@ class MainActivity : Activity() {
         val logo = ImageView(this)
         logo.setImageDrawable(Logo(0))
         brand.addView(logo, LinearLayout.LayoutParams(dp(30), dp(30)))
-        label(brand, " TANHOISTORE VIP v4.1", 16f, GOLD, true)
+        label(brand, " TANHOISTORE VIP v4.2", 16f, GOLD, true)
         left.addView(brand)
         val adminRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         tvAdmin = label(adminRow, "Admin: KuroVex", 14f, Color.WHITE, true)
@@ -465,7 +465,7 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         label(titles, "BUFF MÀN", 16f, CYAN, true)
-        label(titles, tr("Virtual Canvas • Chuẩn DPI gốc 360", "Virtual Canvas • Base DPI 360"), 12f, Color.LTGRAY)
+        label(titles, tr("All-in-One • Cảm ứng & hiệu năng", "All-in-One • Touch & performance"), 12f, Color.LTGRAY)
         top.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         chip(top, tr("Tắt", "Off"), RED, CARD) { setBuff("NONE") }
         buffCard.addView(top)
@@ -512,7 +512,7 @@ class MainActivity : Activity() {
                 .apply { cornerRadius = dp(16).toFloat() }
             it.setTextColor(Color.BLACK)
         }
-        label(tab, "VIP v4.1 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
+        label(tab, "VIP v4.2 ACTIVE", 12f, GOLD, true).gravity = Gravity.CENTER
     }
 
     private fun buildGames(tab: LinearLayout) {
@@ -623,7 +623,7 @@ class MainActivity : Activity() {
     private fun buildTerminal(tab: LinearLayout) {
         val terminal = card(tab, GREEN)
         terminal.background = box(GREEN, Color.BLACK)
-        label(terminal, "▌TERMINAL // SHIZUKU SHELL v4.1", 13f, GREEN, true)
+        label(terminal, "▌TERMINAL // SHIZUKU SHELL v4.2", 13f, GREEN, true)
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progressTintList = ColorStateList.valueOf(GREEN)
@@ -672,7 +672,7 @@ class MainActivity : Activity() {
         val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         label(titleRow, "TANHOISTORE VIP", 24f, GOLD, true)
         val badge = TextView(this).apply {
-            text = "v4.1"
+            text = "v4.2"
             textSize = 11f
             setTextColor(Color.BLACK)
             typeface = Typeface.DEFAULT_BOLD
@@ -737,7 +737,7 @@ class MainActivity : Activity() {
         }
         zalo.addView(zaloText)
         v.addView(zalo, LinearLayout.LayoutParams(-2, dp(40)))
-        val footer = label(v, tr("Bảo mật VIP v4.1", "VIP security v4.1"), 12f, Color.GRAY)
+        val footer = label(v, tr("Bảo mật VIP v4.2", "VIP security v4.2"), 12f, Color.GRAY)
         footer.gravity = Gravity.CENTER
         footer.setPadding(0, dp(14), 0, 0)
         return v
@@ -1238,17 +1238,27 @@ class MainActivity : Activity() {
     }
 
     private fun setBuff(key: String) = task {
-        plan(2)
         val level = BUFF_LEVELS.firstOrNull { it.key == key }
         if (level == null || currentLevel() == key) {
+            plan(12)
             sh("wm size reset")
             sh("wm density reset")
+            sh("settings put system pointer_speed 0")
+            sh("settings put secure long_press_timeout 400")
+            sh("settings put secure multi_press_timeout 300")
+            SCALES.forEach { sh("settings put global $it 1") }
+            runCatching { sh("settings delete system min_refresh_rate") }
+            runCatching { sh("settings delete system peak_refresh_rate") }
+            runCatching { sh("cmd power set-fixed-performance-mode-enabled false") }
+            runCatching { sh("settings delete global cached_apps_freezer") }
             prefs().edit().putString("buffLevel", "NONE").apply()
             toast(tr("Đã tắt Buff Màn (Khôi phục mặc định)", "Buff Screen off (defaults restored)"))
             return@task
         }
+        plan(15)
         val phys = physicalDisplay() ?: error("Không đọc được thông số màn hình")
         val target = targetOf(level, phys)
+        // Virtual Canvas: đổi kích thước, đợi 300ms và kiểm tra rồi mới đổi DPI
         sh("wm size ${target.first}x${target.second}")
         var applied = false
         repeat(6) {
@@ -1265,8 +1275,34 @@ class MainActivity : Activity() {
             return@task
         }
         sh("wm density ${target.third}")
+        // Gói cảm ứng
+        runCatching { sh("settings put system pointer_speed 1") }
+        runCatching {
+            // không tắt TalkBack nếu người dùng đang dùng
+            if (sh("settings get secure touch_exploration_enabled", true) != "1") sh("settings put secure touch_exploration_enabled 0")
+        }
+        runCatching { sh("settings put secure long_press_timeout 85") }
+        runCatching { sh("settings put secure multi_press_timeout 100") }
+        // Hiệu ứng và tần số quét
+        SCALES.forEach { sh("settings put global $it 0") }
+        if (maxHz > 60) {
+            runCatching { sh("settings put system min_refresh_rate $maxHz.0") }
+            runCatching { sh("settings put system peak_refresh_rate $maxHz.0") }
+        }
+        // Dọn RAM và biên dịch game
+        runCatching { sh("am kill-all") }
+        runCatching { sh("pm trim-caches 999G") }
+        runCatching { sh("settings put global cached_apps_freezer enabled") }
+        runCatching { sh("cmd power set-fixed-performance-mode-enabled true") }
+            .onFailure { log(tr("Máy không hỗ trợ chế độ hiệu suất cố định.", "Fixed performance mode not supported.")) }
+        term("$ cmd package compile -m speed (Free Fire)")
+        Thread {
+            listOf("com.dts.freefireth", "com.dts.freefiremax").forEach {
+                runCatching { sh("cmd package compile -m speed -f $it", true) }
+            }
+        }.start()
         prefs().edit().putString("buffLevel", key).apply()
-        toast(tr("Đã bật Buff Màn (${level.label} • ${target.first}x${target.second})", "Buff Screen on (${level.label} • ${target.first}x${target.second})"))
+        toast(tr("Đã bật Buff Màn All-in-One (${level.label} • ${target.first}x${target.second})", "Buff Screen All-in-One on (${level.label} • ${target.first}x${target.second})"))
     }
 
     private fun combo(on: Boolean) = task {
