@@ -66,7 +66,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 // ===== ĐIỀN THÔNG TIN CỦA BẠN Ở ĐÂY =====
-const val LINK4M_API_TOKEN = "DIEN_API_TOKEN_LINK4M_CUA_BAN"
+const val LINK4M_API_TOKEN = "6b2117b8d834dca0390148c8"
 const val GET_KEY_WEB_URL = "https://tangtuongtac2026.github.io/LitePulse/"
 
 internal const val SHIZUKU = "moe.shizuku.privileged.api"
