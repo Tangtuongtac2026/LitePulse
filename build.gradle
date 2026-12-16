@@ -3,6 +3,10 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '1.9.24'
 }
 copy {
+    from rootProject.file('OverlayAndCore.kt')
+    into 'src/main/java/com/fixlag/shizuku'
+}
+copy {
     from rootProject.file('icon.png')
     into 'src/main/res/mipmap-xxxhdpi'
 }
@@ -14,7 +18,7 @@ android {
         minSdk 24
         targetSdk 34
         versionCode 5
-        versionName '5.0'
+        versionName '5.2'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
